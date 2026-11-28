@@ -34,6 +34,11 @@ export interface FakeServer {
    * every client, then (if every player slot is now at goal) the untyped "Team #1 has completed…" message.
    */
   goal(slot: number): void;
+  /**
+   * `!release` without a goal, as MultiServer.release_player does it: the Release message to every client,
+   * then the slot's remaining locations are checked (one ItemSend each). The status doesn't change.
+   */
+  release(slot: number): void;
   /** `finder` checks `location`, holding an item for `receiver`: the ItemSend every client sees. */
   check(finder: number, location: number, receiver?: number): void;
   /** Sets a slot's ClientStatus silently (e.g. a goal reached while our service was down). */
@@ -162,6 +167,14 @@ export function startFakeServer(opts: FakeServerOptions): FakeServer {
       if (playerSlots().every((id) => statuses.get(id) === 30)) {
         broadcastAll({ cmd: "PrintJSON", data: [{ text: "Team #1 has completed all of their games! Congratulations!" }] });
       }
+    },
+    release(slot) {
+      const name = opts.slots[slot]!.name;
+      broadcastAll({ cmd: "PrintJSON", type: "Release", team: 0, slot, data: [{ text: `${name} (Team #1) has released all remaining items from their world.` }] });
+      const locs = opts.locations?.[slot];
+      if (!locs) return;
+      for (const location of locs.missing) this.check(slot, location);
+      locs.checked.push(...locs.missing.splice(0));
     },
     check(finder, location, receiver = finder) {
       const item = { item: 1, location, player: finder, flags: 0, class: "NetworkItem" };

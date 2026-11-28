@@ -25,10 +25,14 @@ interface State {
   seed: string | null;
   trackerId: string | null;
   lastWebError: string | null;
+  catchUpUntil: number; // until then, complete worlds are reported to the session as released (see CATCH_UP_MS)
 }
 
 const POLL_MS = 60_000; // the tracker API caches for 60 s, so polling faster gains nothing
 const THROTTLE_MS = 250;
+// After a (re)connect, worlds with every location checked count as released: a release while we weren't
+// connected leaves no other trace. Long enough for the tracker API's 60 s cache to catch up.
+const CATCH_UP_MS = 150_000;
 
 const fresh = (): State => ({
   checked: new Map(),
@@ -38,6 +42,7 @@ const fresh = (): State => ({
   seed: null,
   trackerId: null,
   lastWebError: null,
+  catchUpUntil: 0,
 });
 
 export function computeProgress(s: State): ProgressView {
@@ -73,9 +78,10 @@ export class ProgressService {
     private readonly hub: FeedHub,
     private readonly log: Logger,
     pollMs = POLL_MS,
+    private readonly catchUpMs = CATCH_UP_MS,
   ) {
     manager.on("started", ({ slug }) => {
-      this.states.set(slug, fresh());
+      this.states.set(slug, { ...fresh(), catchUpUntil: Date.now() + this.catchUpMs });
       this.changed(slug);
       void this.poll(slug);
     });
@@ -84,7 +90,12 @@ export class ProgressService {
       const set = s.checked.get(slot) ?? new Set<number>();
       for (const loc of checked) set.add(loc);
       s.checked.set(slot, set);
-      if (total !== undefined) s.slotTotals.set(slot, total);
+      if (total !== undefined) {
+        // From Connected, i.e. a (re)connect: catch up on this slot now and on the next tracker polls.
+        s.slotTotals.set(slot, total);
+        s.catchUpUntil = Date.now() + this.catchUpMs;
+        if (total > 0 && set.size >= total) this.manager.slotsComplete(slug, [slot]);
+      }
       this.changed(slug);
     });
     manager.on("games", ({ slug, done, total, team }) => {
@@ -99,6 +110,7 @@ export class ProgressService {
         next.games = s.games;
         this.states.set(slug, next);
         next.seed = seedName;
+        next.catchUpUntil = Date.now() + this.catchUpMs;
         this.changed(slug);
         void this.poll(slug);
         return;
@@ -146,6 +158,10 @@ export class ProgressService {
       if (this.states.get(slug) === s) {
         s.lastWebError = null;
         this.changed(slug);
+        if (Date.now() <= s.catchUpUntil) {
+          const complete = [...s.webTotals].filter(([slot, n]) => n > 0 && (s.checked.get(slot)?.size ?? 0) >= n).map(([slot]) => slot);
+          if (complete.length) this.manager.slotsComplete(slug, complete);
+        }
       }
     } catch (err) {
       const msg = err instanceof WebHostError ? err.message : String(err);

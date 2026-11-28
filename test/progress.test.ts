@@ -23,8 +23,8 @@ const LOCATIONS = {
   4: { checked: [], missing: [800, 801] },
 };
 
-function service() {
-  const svc = startService({ db: openDatabase(":memory:"), port: 0, timing: FAST_TIMING, logEvents: false, progressPollMs: 100 });
+function service(opts: { progressCatchUpMs?: number } = {}) {
+  const svc = startService({ db: openDatabase(":memory:"), port: 0, timing: FAST_TIMING, logEvents: false, progressPollMs: 100, ...opts });
   cleanups.push(() => svc.stop());
   return svc;
 }
@@ -35,7 +35,7 @@ const online = (svc: Service, slug = "p") => () => {
 const progress = (svc: Service, slug = "p") => svc.progress.view(slug);
 
 describe("computeProgress", () => {
-  const base = { slotTotals: new Map<number, number>(), webTotals: null, seed: null, trackerId: null, lastWebError: null };
+  const base = { slotTotals: new Map<number, number>(), webTotals: null, seed: null, trackerId: null, lastWebError: null, catchUpUntil: 0 };
   test("web totals cover the room; counts are clamped to totals", () => {
     const view = computeProgress({
       ...base,
@@ -167,5 +167,64 @@ describe("progress on the stream", () => {
     fake.dropAll();
     await waitFor(() => s.of("progress").some((p) => p.checksDone === 3 && p.checksTotal === 15), "reset to the new room's numbers", 4000);
     expect((await fetch(`${svc.url}/overlay/p/progress`)).status).toBe(200);
+  });
+});
+
+describe("catching up on releases (timer 'everyone')", () => {
+  const MINE = ["Jox_Peggle", "Jox_Refunct"];
+  const timer = (svc: Service) => svc.timers.view("p");
+  async function restartWhileAway(svc: Service, whileAway: () => void) {
+    svc.manager.stop("p");
+    whileAway();
+    svc.manager.apply(svc.profiles.get("p", true) as never);
+    await waitFor(online(svc), "back online");
+  }
+
+  test("another player's world completed while we were away counts as released (room URL)", async () => {
+    const fake = startFakeServer({ slots: SLOTS, games: GAMES, locations: structuredClone(LOCATIONS) });
+    const web = startFakeWebHost({ port: fake.port, totals: { 1: 10, 2: 5, 3: 4, 4: 2 } });
+    cleanups.push(() => fake.stop(), () => web.stop());
+    const svc = service();
+    svc.profiles.create({ slug: "p", roomUrl: web.roomUrl, slots: MINE, timerFinishWhen: "everyone" });
+    await waitFor(online(svc), "online");
+    svc.timers.action("p", "start");
+    await restartWhileAway(svc, () => {
+      for (const slot of [1, 2, 4]) fake.setStatus(slot, 30);
+      web.setChecked({ 3: [600, 601, 602, 603] }); // Mika released; only the tracker shows it
+    });
+    await waitFor(() => timer(svc).state === "finished", "finished on catch-up");
+    expect(progress(svc).gamesDone).toBe(3); // games finished counts goals only
+  });
+
+  test("my own slot released while we were away: seen in Connected, no room URL needed", async () => {
+    const fake = startFakeServer({ slots: SLOTS, games: GAMES, locations: structuredClone(LOCATIONS) });
+    cleanups.push(() => fake.stop());
+    const svc = service();
+    svc.profiles.create({ slug: "p", server: fake.address, slots: MINE, timerFinishWhen: "everyone" });
+    await waitFor(online(svc), "online");
+    svc.timers.action("p", "start");
+    await restartWhileAway(svc, () => {
+      fake.release(2); // nobody connected to see the message
+      for (const slot of [1, 3, 4]) fake.setStatus(slot, 30);
+    });
+    await waitFor(() => timer(svc).state === "finished", "finished on catch-up");
+  });
+
+  test("after catch-up, a world completed live isn't finished until its goal", async () => {
+    const fake = startFakeServer({ slots: SLOTS, games: GAMES, locations: structuredClone(LOCATIONS) });
+    const web = startFakeWebHost({ port: fake.port, totals: { 1: 10, 2: 5, 3: 4, 4: 2 } });
+    cleanups.push(() => fake.stop(), () => web.stop());
+    const svc = service({ progressCatchUpMs: 0 });
+    svc.profiles.create({ slug: "p", roomUrl: web.roomUrl, slots: MINE, timerFinishWhen: "everyone" });
+    await waitFor(online(svc), "online");
+    svc.timers.action("p", "start");
+    for (const slot of [1, 2, 4]) fake.goal(slot);
+    web.setChecked({ 3: [600, 601, 602, 603] }); // Mika checked everything but is still playing for the goal
+    await waitFor(() => progress(svc).checksDone === 7, "tracker shows Mika complete");
+    await Bun.sleep(250); // a few more polls
+    expect(timer(svc).state).toBe("running");
+    fake.goal(3);
+    await waitFor(() => timer(svc).state === "finished", "finished at Mika's goal");
+    expect(timer(svc).finishedBy).toBe("Mika");
   });
 });

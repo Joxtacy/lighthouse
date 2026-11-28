@@ -143,7 +143,7 @@
     const copyBtn = h("button", { type: "button", "data-action": "copy-timer", onclick: () => copy(urlInput, copyBtn) }, "Copy timer overlay URL");
     const finishSelect = h("select", { "data-action": "timer-finish-when", "aria-label": "Finish the timer when",
       onchange: (e) => saveSettings(p, { timerFinishWhen: e.target.value }) },
-      ...[["all", "all my slots reach their goal"], ["any", "any of my slots reaches its goal"], ["everyone", "everyone in the multiworld is done"]]
+      ...[["all", "all my slots reach their goal"], ["any", "any of my slots reaches its goal"], ["everyone", "everyone has reached their goal or released"]]
         .map(([v, label]) => h("option", { value: v, selected: p.timerFinishWhen === v }, label)));
     const colorInput = (state) =>
       h("label", { class: "swatch" },

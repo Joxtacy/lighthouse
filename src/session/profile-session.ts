@@ -37,7 +37,9 @@ export interface SessionDeps {
  * `room`: the multiworld's seed_name from RoomInfo, emitted when it differs from the last one seen.
  * `goal`: one of the profile's slots reached its goal (once per slot per session). `approximate` when it
  *   was read from the status key on (re)connect rather than seen as a Goal message, so `at` is when we noticed.
- * `teamDone`: every player slot on our team reached its goal (once per session).
+ * `teamDone`: every player slot on our team is finished: reached its goal or released (once per session).
+ *   `approximate` when it was only noticed on (re)connect. Released players count because the server's own
+ *   "Team #n has completed all of their games!" needs every goal, and a released world has nothing left.
  * `countdownEnd`: a `!countdown` reached zero (the server's "GO"), once per countdown.
  */
 export type SessionEvents = {
@@ -65,7 +67,9 @@ export class ProfileSession extends Emitter<SessionEvents> implements SlotConnec
   private inflight: Promise<void> | null = null; // one GetDataPackage at a time per session
   private seedName: string | null = null;
   private readonly goaledSlotIds = new Set<number>(); // any slot on our team known to be at goal
-  private lastGoalPlayer: string | null = null;
+  // Released without a goal: seen live as a Release message, or found complete on catch-up (slotsComplete).
+  private readonly releasedSlotIds = new Set<number>();
+  private lastFinishPlayer: string | null = null; // whose goal or release came last (live)
   private teamDone = false;
   private lastGames = "";
 
@@ -158,6 +162,22 @@ export class ProfileSession extends Emitter<SessionEvents> implements SlotConnec
     this.emit("games", games);
   }
 
+  /**
+   * Player slots with every location checked, found right after a (re)connect (see ProgressService).
+   * The protocol can't tell us about a release that happened while we weren't connected, so a complete
+   * world counts as released then. Only used for catch-up: a player who checks everything live, before
+   * their goal, isn't finished yet.
+   */
+  slotsComplete(slotIds: number[]) {
+    let added = false;
+    for (const id of slotIds) {
+      if (this.goaledSlotIds.has(id) || this.releasedSlotIds.has(id)) continue;
+      this.releasedSlotIds.add(id);
+      added = true;
+    }
+    if (added) this.checkTeamDone(true);
+  }
+
   /** Which of the profile's slots are known to be at goal, and whether the whole team is (for timer start). */
   goalState(): { goaledSlots: string[]; teamDone: boolean } {
     const goaledSlots = this.profile.slots.filter((name) => {
@@ -170,22 +190,31 @@ export class ProfileSession extends Emitter<SessionEvents> implements SlotConnec
   private goalSeen(slotId: number, approximate: boolean) {
     if (this.goaledSlotIds.has(slotId)) return;
     this.goaledSlotIds.add(slotId);
-    if (!approximate) this.lastGoalPlayer = this.room.playerName(slotId);
+    if (!approximate) this.lastFinishPlayer = this.room.playerName(slotId);
     const name = this.room.slotInfo.get(slotId)?.name;
     if (name && this.profile.slots.includes(name)) this.emit("goal", { slot: name, at: this.now(), approximate });
     this.emitGames();
+    if (!approximate) this.checkTeamDone(false); // approximate goals come in batches; the caller checks after
+  }
+
+  private releaseSeen(slotId: number) {
+    if (this.releasedSlotIds.has(slotId) || this.goaledSlotIds.has(slotId)) return; // auto-release after a goal
+    this.releasedSlotIds.add(slotId);
+    this.lastFinishPlayer = this.room.playerName(slotId);
+    this.checkTeamDone(false);
   }
 
   private checkTeamDone(approximate: boolean) {
     if (this.teamDone) return;
     const players = this.room.playerSlotIds();
-    if (players.length && players.every((id) => this.goaledSlotIds.has(id))) this.markTeamDone(approximate);
+    const finished = (id: number) => this.goaledSlotIds.has(id) || this.releasedSlotIds.has(id);
+    if (players.length && players.every(finished)) this.markTeamDone(approximate);
   }
 
   private markTeamDone(approximate: boolean) {
     if (this.teamDone) return;
     this.teamDone = true;
-    this.emit("teamDone", { at: this.now(), approximate, lastPlayer: this.lastGoalPlayer });
+    this.emit("teamDone", { at: this.now(), approximate, lastPlayer: this.lastFinishPlayer });
   }
 
   roomUpdate(conn: SlotConnection, pkt: RoomUpdate) {
@@ -203,6 +232,9 @@ export class ProfileSession extends Emitter<SessionEvents> implements SlotConnec
     // Timer signals first, so a goal is recorded before its feed entry goes out.
     if (pkt.type === "Goal" && typeof pkt.slot === "number" && (pkt.team ?? this.room.team) === this.room.team) {
       this.goalSeen(pkt.slot, false);
+    }
+    if (pkt.type === "Release" && typeof pkt.slot === "number" && (pkt.team ?? this.room.team) === this.room.team) {
+      this.releaseSeen(pkt.slot);
     }
     if (doneTeam === this.room.team + 1) this.markTeamDone(false);
     // The last message of a countdown is "[Server]: GO" with countdown 0; it goes to every client.

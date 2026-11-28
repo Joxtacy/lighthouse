@@ -80,7 +80,9 @@ Each profile has one timer, with its own OBS browser source: `/overlay/<slug>/ti
 - **Stops by itself** when the profile's finish condition is met:
   - **All my slots** (default): every slot in the profile has reached its goal.
   - **Any of my slots:** the first one to reach its goal.
-  - **Everyone:** the whole multiworld is done (the server's "Team #1 has completed all of their games!" message).
+  - **Everyone:** every player in the multiworld has reached their goal **or released** (`!release`). A player who gives up and releases has nothing left to find, so they count as done. The server's own "Team #1 has completed all of their games!" message only comes when every player reaches their goal, which never happens if someone releases.
+    - If the service was offline or disconnected when someone released, it can't see that release afterwards. It then counts a player whose every location is checked as released, but only right after reconnecting. During live play, a player who has checked everything but not reached their goal is still playing. Other players' locations are only known with a room URL.
+    - "Games finished" on the progress overlay still counts goals only, like the archipelago.gg tracker.
 - **Finish time:** the timer stops at the moment the server reported the deciding goal. Underneath it, small text shows who finished last.
 - **Goals while the service was down:** the service checks each slot's status when it reconnects. A goal found that way stops the timer at the moment it was noticed, and the admin page marks it with "≈".
 - **Restarted runs:** slots that had already reached their goal when you pressed start count as done, but never stop the timer by themselves. Restarting a run in an old room therefore doesn't stop it straight away.

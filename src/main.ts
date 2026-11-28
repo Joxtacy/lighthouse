@@ -21,6 +21,7 @@ export interface ServiceOptions extends Partial<ManagerOptions> {
   adminToken?: string;
   historySize?: number;
   progressPollMs?: number; // tests only
+  progressCatchUpMs?: number; // tests only
 }
 
 export interface Service {
@@ -39,7 +40,7 @@ export function startService(opts: ServiceOptions): Service {
   const manager = new SessionManager({ ...opts, log });
   const hub = new FeedHub(manager, store, new EventStore(opts.db, opts.historySize), log);
   const timers = new TimerService(new TimerStore(opts.db), store, manager, hub, log);
-  const progress = new ProgressService(store, manager, hub, log, opts.progressPollMs);
+  const progress = new ProgressService(store, manager, hub, log, opts.progressPollMs, opts.progressCatchUpMs);
   const profiles = new ProfileService(store, manager, hub, timers, progress, log);
   if (opts.logEvents ?? true) {
     const colour = process.stdout.isTTY ?? false;

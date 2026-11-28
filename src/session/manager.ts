@@ -91,6 +91,11 @@ export class SessionManager extends Emitter<ManagerEvents> {
     for (const slug of [...this.sessions.keys()]) this.stop(slug);
   }
 
+  /** Catch-up after a (re)connect: these player slots have every location checked (see ProfileSession.slotsComplete). */
+  slotsComplete(slug: string, slotIds: number[]) {
+    this.sessions.get(slug)?.session.slotsComplete(slotIds);
+  }
+
   /** Known goal state for a profile's running session (empty when not running). */
   goalState(slug: string): { goaledSlots: string[]; teamDone: boolean } {
     return this.sessions.get(slug)?.session.goalState() ?? { goaledSlots: [], teamDone: false };

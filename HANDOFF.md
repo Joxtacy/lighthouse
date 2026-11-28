@@ -243,6 +243,10 @@ Colours are per-profile settings (`#rrggbb`). The defaults are the overlay's mut
     - `all` (default): every slot in the profile has reached its goal.
     - `any`: one slot in the profile has.
     - `everyone`: the whole multiworld is done, other players included (see below).
+- **Everyone finished (decided 2026-11-29, after a real community game):** `everyone` finishes when every player slot on our team has reached its goal **or released**. In that game two players `!release`d without a goal, so the server's team message never came and the timer ran on. A released world has nothing left to find, so the group treats the game as over.
+  - Live: a `Release` message (`type: "Release"`, `team`, `slot`) marks that slot. After every live goal or release the condition is checked again; the timer finishes at that moment, `finishedBy` = the player whose goal or release came last. An auto-release right after a goal changes nothing.
+  - Catch-up: the protocol has no way to ask about past releases. For about 150 s after each (re)connect (`CATCH_UP_MS`, long enough for the tracker API's 60 s cache), a player slot with every location checked counts as released (approximate, "when noticed"). Own slots: from `Connected` (checked + missing). Other players: from the tracker API, so only with a room URL. Outside catch-up, 100 % checked means nothing: a player can check everything before their goal and still be playing.
+  - The progress overlay's "games finished" still counts goals only (matches the archipelago.gg tracker).
 - **Whole multiworld done:** when the last player reaches their goal, the server also sends `Team #<n> has completed all of their games! Congratulations!` (`MultiServer.py` `update_client_status`).
   - It's a `PrintJSON` with **no `type`**, so it's recognised by its exact text and our team number.
   - It finishes an `everyone` timer at that message's time. `finishedBy` is the player whose `Goal` came last.
@@ -267,6 +271,7 @@ Colours are per-profile settings (`#rrggbb`). The defaults are the overlay's mut
   - Likewise, if the whole team was already done at start, an `everyone` timer ignores the team-done signal (stored as `team_done_before_start`).
 - **Team done while the service was down:** each `Connected` reads the status of every player slot on our team. If all are 30, that counts as an approximate team-done.
   - The server skips the congratulation message if any player never connected; such a slot reads as 0 here too, so the two agree.
+- **Release:** `!release` (or auto-release on goal) makes `release_player` broadcast `PrintJSON` `type: "Release"` with `team` and `slot` ("<name> (Team #n) has released all remaining items from their world.") to every client, then check all the slot's remaining locations (one `ItemSend` each). The slot's client status doesn't change, and nothing in data storage records it.
 - **Countdown:** `!countdown N` (any player) makes the server broadcast `PrintJSON` `type: "Countdown"` to **every** client: "[Server]: Starting countdown of Ns" (`countdown: N`), then "[Server]: N" … "[Server]: 1" a second apart, then "[Server]: GO" with `countdown: 0` (`MultiServer.py` `countdown`; confirmed by a live capture, `test/fixtures/printjson/countdown-go.json`). `countdown: 0` marks the end. A `!countdown` during a running one only changes the remaining seconds; there is still one GO.
 - Side note: the server marks a slot `CLIENT_CONNECTED` (5) the first time anything connects to it, including our TextOnly clients. That has been true since milestone 1 and is harmless; it never touches goal.
 

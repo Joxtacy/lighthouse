@@ -128,6 +128,37 @@ describe("timer with a fake Archipelago server", () => {
     s.close();
   });
 
+  test("everyone: a player who released without a goal counts as finished", async () => {
+    const { fake, svc } = setup({ profile: { timerFinishWhen: "everyone" } });
+    await waitFor(online(svc), "online");
+    await act(svc, "start");
+    fake.release(3); // Mika gives up; the server will never send the team message
+    for (const slot of [1, 2]) fake.goal(slot);
+    await waitFor(() => timer(svc).goals.length === 2, "my goals recorded");
+    await Bun.sleep(50);
+    expect(timer(svc).state).toBe("running");
+    fake.goal(4);
+    await waitFor(() => timer(svc).state === "finished", "finished at the last goal");
+    expect(timer(svc).finishedBy).toBe("Sora");
+    // games finished still counts goals only
+    await waitFor(() => svc.progress.view("p").gamesDone === 3, "games");
+    expect(svc.progress.view("p").gamesTotal).toBe(4);
+  });
+
+  test("everyone: the last player releasing finishes it, credited to them", async () => {
+    const { fake, svc } = setup({ profile: { timerFinishWhen: "everyone" } });
+    await waitFor(online(svc), "online");
+    await act(svc, "start");
+    for (const slot of [1, 2, 4]) fake.goal(slot);
+    await waitFor(() => timer(svc).goals.length === 2, "my goals recorded");
+    fake.release(1); // after a goal (auto-release) it changes nothing
+    await Bun.sleep(50);
+    expect(timer(svc).state).toBe("running");
+    fake.release(3);
+    await waitFor(() => timer(svc).state === "finished", "finished");
+    expect(timer(svc).finishedBy).toBe("Mika");
+  });
+
   test("everyone: team finished while disconnected is noticed on reconnect", async () => {
     const { fake, svc } = setup({ profile: { timerFinishWhen: "everyone" } });
     await waitFor(online(svc), "online");
