@@ -12,6 +12,7 @@ type ManagerEvents = {
   room: { slug: string; seedName: string };
   goal: { slug: string } & SessionEvents["goal"];
   teamDone: { slug: string } & SessionEvents["teamDone"];
+  countdownEnd: { slug: string } & SessionEvents["countdownEnd"];
   locations: { slug: string } & SessionEvents["locations"];
   games: { slug: string } & SessionEvents["games"];
   /** A new session started for the profile (first start, or a restart after its connection settings changed). */
@@ -66,11 +67,12 @@ export class SessionManager extends Emitter<ManagerEvents> {
     const offRoom = session.on("room", ({ seedName }) => this.emit("room", { slug: profile.slug, seedName }));
     const offGoal = session.on("goal", (g) => this.emit("goal", { slug: profile.slug, ...g }));
     const offTeam = session.on("teamDone", (d) => this.emit("teamDone", { slug: profile.slug, ...d }));
+    const offCountdown = session.on("countdownEnd", (c) => this.emit("countdownEnd", { slug: profile.slug, ...c }));
     const offLoc = session.on("locations", (l) => this.emit("locations", { slug: profile.slug, ...l }));
     const offGames = session.on("games", (g) => this.emit("games", { slug: profile.slug, ...g }));
     this.sessions.set(profile.slug, {
       session,
-      unsubscribe: () => (offEvent(), offStatus(), offRoom(), offGoal(), offTeam(), offLoc(), offGames()),
+      unsubscribe: () => (offEvent(), offStatus(), offRoom(), offGoal(), offTeam(), offCountdown(), offLoc(), offGames()),
     });
     this.emit("started", { slug: profile.slug });
     session.start();

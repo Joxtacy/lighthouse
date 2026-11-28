@@ -120,6 +120,14 @@ export function applyGoal(
   return met ? finish(next, goal.at, goal.slot) : next;
 }
 
+/**
+ * The server's `!countdown` reached zero ("[Server]: GO"). Starts an idle timer at that moment; a running,
+ * paused or finished timer is left alone, so a stray countdown can't restart a run or wipe a result.
+ */
+export function applyCountdownEnd(t: Timer, at: number, ctx: StartContext): Timer {
+  return t.state === "idle" ? applyAction(t, "start", at, ctx) : t;
+}
+
 /** Every player on the team reached their goal ("everyone" condition). */
 export function applyTeamDone(
   t: Timer,

@@ -38,6 +38,7 @@ export interface SessionDeps {
  * `goal`: one of the profile's slots reached its goal (once per slot per session). `approximate` when it
  *   was read from the status key on (re)connect rather than seen as a Goal message, so `at` is when we noticed.
  * `teamDone`: every player slot on our team reached its goal (once per session).
+ * `countdownEnd`: a `!countdown` reached zero (the server's "GO"), once per countdown.
  */
 export type SessionEvents = {
   event: TimedEvent;
@@ -45,6 +46,7 @@ export type SessionEvents = {
   room: { seedName: string };
   goal: { slot: string; at: number; approximate: boolean };
   teamDone: { at: number; approximate: boolean; lastPlayer: string | null };
+  countdownEnd: { at: number };
   /** Checked locations of a slot; `total` when known (Connected gives it for our own slots). */
   locations: { slot: number; checked: number[]; total?: number };
   /** Player slots on our team at goal / all player slots. */
@@ -203,6 +205,8 @@ export class ProfileSession extends Emitter<SessionEvents> implements SlotConnec
       this.goalSeen(pkt.slot, false);
     }
     if (doneTeam === this.room.team + 1) this.markTeamDone(false);
+    // The last message of a countdown is "[Server]: GO" with countdown 0; it goes to every client.
+    if (pkt.type === "Countdown" && pkt.countdown === 0) this.emit("countdownEnd", { at: this.now() });
     // Every location check is announced to the whole team as an ItemSend; item.player is the finder.
     if (pkt.type === "ItemSend" && pkt.item && pkt.item.location > 0) {
       this.emit("locations", { slot: pkt.item.player, checked: [pkt.item.location] });

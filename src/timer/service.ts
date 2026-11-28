@@ -3,7 +3,7 @@ import type { Logger } from "../log.ts";
 import type { ProfileStore } from "../profiles/store.ts";
 import type { SessionManager } from "../session/manager.ts";
 import type { TimerStore } from "./store.ts";
-import { applyAction, applyGoal, applyTeamDone, elapsedMs, type Timer, type TimerAction } from "./timer.ts";
+import { applyAction, applyCountdownEnd, applyGoal, applyTeamDone, elapsedMs, type Timer, type TimerAction } from "./timer.ts";
 
 /** A timer as the API and overlays see it. Times are ms since epoch on the server clock. */
 export interface TimerView extends Timer {
@@ -32,6 +32,10 @@ export class TimerService {
       const p = this.profiles.get(slug);
       if (!p) return;
       this.update(slug, (t) => applyTeamDone(t, { at, lastPlayer }, p.timerFinishWhen), `all games completed${approximate ? " (approximate)" : ""}`);
+    });
+    manager.on("countdownEnd", ({ slug, at }) => {
+      if (!this.profiles.get(slug)) return;
+      this.update(slug, (t) => applyCountdownEnd(t, at, this.manager.goalState(slug)), "start: server countdown");
     });
     hub.setTimerSource((slug) => this.view(slug));
   }

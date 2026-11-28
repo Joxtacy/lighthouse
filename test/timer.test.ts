@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   applyAction,
+  applyCountdownEnd,
   applyGoal,
   applyTeamDone,
   elapsedMs,
@@ -149,6 +150,21 @@ describe("goals", () => {
   test("a goal detected before the recorded start can't produce negative time", () => {
     const t = applyGoal(start(1000), goal("Jox_Peggle", 400, true), SLOTS, "any");
     expect(elapsedMs(t, 5000)).toBe(0);
+  });
+});
+
+describe("server countdown", () => {
+  test("starts an idle timer at the countdown's end, with the usual start context", () => {
+    const t = applyCountdownEnd(IDLE, 5000, { goaledSlots: ["Jox_Peggle"], teamDone: false });
+    expect(t).toMatchObject({ state: "running", startedAt: 5000 });
+    expect(t.goals).toEqual([{ slot: "Jox_Peggle", at: null, approximate: false, beforeStart: true }]);
+  });
+
+  test("leaves a running, paused or finished timer alone", () => {
+    const running = start(1000);
+    const paused = applyAction(running, "pause", 2000, NONE);
+    const finished = applyAction(running, "finish", 3000, NONE);
+    for (const t of [running, paused, finished]) expect(applyCountdownEnd(t, 9000, NONE)).toBe(t);
   });
 });
 

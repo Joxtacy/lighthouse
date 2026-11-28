@@ -139,6 +139,32 @@ describe("timer with a fake Archipelago server", () => {
     expect(timer(svc).goals.every((g) => g.approximate)).toBe(true);
   });
 
+  test("a server countdown starts the timer at GO, once, and not again while running", async () => {
+    const { fake, svc } = setup();
+    await waitFor(online(svc), "online");
+    const countdown = (n: number, text = `[Server]: ${n}`) => fake.print({ type: "Countdown", countdown: n, data: [{ text }] });
+    countdown(2, "[Server]: Starting countdown of 2s");
+    countdown(2);
+    countdown(1);
+    await Bun.sleep(50);
+    expect(timer(svc).state).toBe("idle");
+    const before = Date.now();
+    countdown(0, "[Server]: GO"); // reaches both slot connections; counted once
+    await waitFor(() => timer(svc).state === "running", "started by GO");
+    const startedAt = timer(svc).startedAt!;
+    expect(startedAt).toBeGreaterThanOrEqual(before);
+    expect(startedAt).toBeLessThan(before + 500);
+
+    // A later countdown neither restarts a running timer nor resumes a paused one.
+    countdown(0, "[Server]: GO");
+    await Bun.sleep(50);
+    expect(timer(svc)).toMatchObject({ state: "running", startedAt });
+    await act(svc, "pause");
+    countdown(0, "[Server]: GO");
+    await Bun.sleep(50);
+    expect(timer(svc).state).toBe("paused");
+  });
+
   test("reset clears goals; actions that make no sense are 409; bad action is 400", async () => {
     const { fake, svc } = setup();
     await waitFor(online(svc), "online");

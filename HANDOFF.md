@@ -234,6 +234,8 @@ Colours are per-profile settings (`#rrggbb`). The defaults are the overlay's mut
   - `finish`: running or paused. This is the fallback for when auto-finish can't work.
 - Repeating an action whose result is already the current state does nothing and returns 200, e.g. `pause` while paused, `toggle` or `finish` while finished. A Stream Deck press is never an error. An action that makes no sense returns 409, e.g. `pause` while idle.
 - Finishing while paused ends the pause first, so the shown time doesn't jump.
+- **Auto-start on server countdown:** when a `!countdown` reaches zero, an idle timer starts at the moment the "GO" message arrives, with the same start context as a manual `start` (slots already at goal count as `beforeStart`).
+  - Only from idle: a running, paused or finished timer is unchanged, so a stray countdown can't restart a run or wipe a result. No setting; it's always on.
 - **Auto-finish on goal:**
   - A `Goal` message for one of the profile's slots records that slot's goal time. The time is when the service received the message; `PrintJSON` has no timestamp of its own.
   - When the finish condition is met, the timer finishes at the time of the goal that completed it.
@@ -265,6 +267,7 @@ Colours are per-profile settings (`#rrggbb`). The defaults are the overlay's mut
   - Likewise, if the whole team was already done at start, an `everyone` timer ignores the team-done signal (stored as `team_done_before_start`).
 - **Team done while the service was down:** each `Connected` reads the status of every player slot on our team. If all are 30, that counts as an approximate team-done.
   - The server skips the congratulation message if any player never connected; such a slot reads as 0 here too, so the two agree.
+- **Countdown:** `!countdown N` (any player) makes the server broadcast `PrintJSON` `type: "Countdown"` to **every** client: "[Server]: Starting countdown of Ns" (`countdown: N`), then "[Server]: N" … "[Server]: 1" a second apart, then "[Server]: GO" with `countdown: 0` (`MultiServer.py` `countdown`; confirmed by a live capture, `test/fixtures/printjson/countdown-go.json`). `countdown: 0` marks the end. A `!countdown` during a running one only changes the remaining seconds; there is still one GO.
 - Side note: the server marks a slot `CLIENT_CONNECTED` (5) the first time anything connects to it, including our TextOnly clients. That has been true since milestone 1 and is harmless; it never touches goal.
 
 ### Overlay
