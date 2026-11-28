@@ -1,8 +1,12 @@
 {
   "cmd": "PrintJSON",
+  "data": [
+    {
+      "text": "Jox_Refunct: capture test: hello"
+    }
+  ],
   "type": "Chat",
   "team": 0,
   "slot": 2,
-  "message": "on it",
-  "data": [{ "text": "Jox_Refunct: on it" }]
+  "message": "capture test: hello"
 }

@@ -1,8 +1,14 @@
 {
   "cmd": "PrintJSON",
+  "data": [
+    {
+      "text": "Jox_Refunct (Team #1) viewing Refunct has joined. Client(0.6.0), ['TextOnly']."
+    }
+  ],
   "type": "Join",
   "team": 0,
-  "slot": 3,
-  "tags": ["AP"],
-  "data": [{ "text": "Mika (Team #1) playing A Link to the Past has joined. Client(0.6.8), ['AP']." }]
+  "slot": 2,
+  "tags": [
+    "TextOnly"
+  ]
 }

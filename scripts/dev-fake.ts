@@ -17,7 +17,7 @@ const log = createLogger();
 const SCRIPT = [
   "item-send-progression-to-me", "item-send-others", "item-send-from-me", "item-found-own",
   "item-send-to-me", "chat-other", "item-send-trap-to-me", "hint", "chat-mine", "item-send-to-group",
-  "server-chat-colours", "join", "goal", "item-cheat", "release-other", "collect-mine",
+  "server-chat", "countdown-start", "join", "goal", "item-cheat", "release-other", "collect-mine",
 ];
 const packets = await Promise.all(SCRIPT.map(fixture));
 

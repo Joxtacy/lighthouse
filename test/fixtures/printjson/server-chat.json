@@ -1,0 +1,10 @@
+{
+  "cmd": "PrintJSON",
+  "data": [
+    {
+      "text": "[Server]: Room closes at 22:00"
+    }
+  ],
+  "type": "ServerChat",
+  "message": "Room closes at 22:00"
+}

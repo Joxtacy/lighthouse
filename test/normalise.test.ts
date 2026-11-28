@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { hintColour, involvedSlot, itemColour, normalise } from "../src/feed/normalise.ts";
+import { hintColour, involvedSlot, itemColour, normalise, normalisePart } from "../src/feed/normalise.ts";
 import { fixture } from "./fixtures/load.ts";
 import { buildRoom } from "./fixtures/world.ts";
 
@@ -71,11 +71,17 @@ describe("normalise", () => {
     expect(ev.parts[4]).toEqual({ text: "Shared Hookshots", c: "magenta" });
   });
 
-  test("ItemCheat: slot 0 and location -1 resolve via the Archipelago package", async () => {
+  test("ItemCheat is plain text, attributed to the receiver", async () => {
     const ev = normalise(await fixture("item-cheat"), room)!;
-    expect(ev.parts.map((p) => p.text).join("")).toBe("Archipelago sent Extra Ball to Jox_Peggle (Cheat Console)");
+    expect(ev.parts).toEqual([{ text: 'Cheat console: sending "Extra Ball" to Jox_Peggle' }]);
     expect(ev.involvedSlot).toBe(1);
     expect(ev.key).toBe(false); // only ItemSend is emphasised, as in the prototype
+  });
+
+  test("slot 0 and ids ≤ 0 resolve via the Archipelago package", () => {
+    expect(normalisePart({ type: "player_id", text: "0" }, room)).toEqual({ text: "Archipelago", c: "yellow" });
+    expect(normalisePart({ type: "location_id", text: "-1", player: 0 }, room)).toEqual({ text: "Cheat Console", c: "green" });
+    expect(normalisePart({ type: "location_id", text: "-2", player: 1 }, room)).toEqual({ text: "Server", c: "green" });
   });
 
   test("hint with entrance and numeric status", async () => {
@@ -86,8 +92,8 @@ describe("normalise", () => {
     expect(ev.parts.map((p) => p.text).join("")).toBe(
       "[Hint]: Jox_Refunct's Jump Pad is at Crossroads - Geo Rock in Sora's World at Fungal Wastes Entrance. (priority)",
     );
-    expect(ev.parts[10]).toEqual({ text: "Fungal Wastes Entrance", c: "blue" });
-    expect(ev.parts[12]).toEqual({ text: "(priority)", c: "plum" });
+    expect(ev.parts[9]).toEqual({ text: "Fungal Wastes Entrance", c: "blue" });
+    expect(ev.parts[11]).toEqual({ text: "(priority)", c: "plum" });
   });
 
   test("hint status without a number falls back to the text", async () => {
@@ -97,7 +103,7 @@ describe("normalise", () => {
   });
 
   test("colour parts: one colour, background drawn as foreground; player_name", async () => {
-    const ev = normalise(await fixture("server-chat-colours"), room)!;
+    const ev = normalise(await fixture("colour-parts"), room)!;
     expect(ev.parts).toEqual([
       { text: "[Server]", c: "red" },
       { text: ": " },
@@ -108,8 +114,32 @@ describe("normalise", () => {
   });
 
   test("chat from my slot is attributed; other chat isn't", async () => {
-    expect(normalise(await fixture("chat-mine"), room)!.involvedSlot).toBe(2);
+    expect(normalise(await fixture("chat-mine"), room)).toEqual({
+      type: "Chat",
+      involvedSlot: 2,
+      key: false,
+      parts: [{ text: "Jox_Refunct: capture test: hello" }],
+    });
     expect(normalise(await fixture("chat-other"), room)!.involvedSlot).toBeNull();
+  });
+
+  test("!commands typed by players arrive as Chat and are shown", async () => {
+    expect(normalise(await fixture("chat-command"), room)).toMatchObject({ type: "Chat", parts: [{ text: "Jox_Refunct: !countdown 3" }] });
+  });
+
+  test("ServerChat is plain text", async () => {
+    expect(normalise(await fixture("server-chat"), room)).toMatchObject({
+      type: "ServerChat",
+      involvedSlot: null,
+      parts: [{ text: "[Server]: Room closes at 22:00" }],
+    });
+  });
+
+  test("a countdown is several Countdown messages", async () => {
+    const texts = await Promise.all(
+      ["countdown-start", "countdown", "countdown-go"].map(async (f) => normalise(await fixture(f), room)!.parts[0]!.text),
+    );
+    expect(texts).toEqual(["[Server]: Starting countdown of 3s", "[Server]: 3", "[Server]: GO"]);
   });
 
   test("Goal, Release, Collect and Countdown are shown", async () => {
@@ -121,6 +151,7 @@ describe("normalise", () => {
 
   test("Join, CommandResult and untyped messages are ignored", async () => {
     expect(normalise(await fixture("join"), room)).toBeNull();
+    expect(normalise(await fixture("tutorial"), room)).toBeNull();
     expect(normalise(await fixture("command-result"), room)).toBeNull();
     expect(normalise({ cmd: "PrintJSON", data: [{ text: "hi" }] }, room)).toBeNull();
   });

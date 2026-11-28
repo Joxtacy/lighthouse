@@ -2,13 +2,37 @@
   "cmd": "PrintJSON",
   "type": "ItemSend",
   "receiving": 1,
-  "item": { "item": 100, "location": 200, "player": 1, "flags": 0 },
+  "item": {
+    "item": 100,
+    "location": 200,
+    "player": 1,
+    "flags": 0,
+    "class": "NetworkItem"
+  },
   "data": [
-    { "type": "player_id", "text": "1" },
-    { "text": " found their " },
-    { "type": "item_id", "text": "100", "player": 1, "flags": 0 },
-    { "text": " (" },
-    { "type": "location_id", "text": "200", "player": 1 },
-    { "text": ")" }
+    {
+      "type": "player_id",
+      "text": "1"
+    },
+    {
+      "text": " found their "
+    },
+    {
+      "type": "item_id",
+      "text": "100",
+      "player": 1,
+      "flags": 0
+    },
+    {
+      "text": " ("
+    },
+    {
+      "type": "location_id",
+      "text": "200",
+      "player": 1
+    },
+    {
+      "text": ")"
+    }
   ]
 }

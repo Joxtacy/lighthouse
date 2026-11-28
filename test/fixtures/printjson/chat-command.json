@@ -1,0 +1,12 @@
+{
+  "cmd": "PrintJSON",
+  "data": [
+    {
+      "text": "Jox_Refunct: !countdown 3"
+    }
+  ],
+  "type": "Chat",
+  "team": 0,
+  "slot": 2,
+  "message": "!countdown 3"
+}

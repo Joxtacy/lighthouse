@@ -2,18 +2,52 @@
   "cmd": "PrintJSON",
   "type": "Hint",
   "receiving": 3,
-  "item": { "item": 501, "location": 400, "player": 2, "flags": 0 },
+  "item": {
+    "item": 501,
+    "location": 400,
+    "player": 2,
+    "flags": 0,
+    "class": "NetworkItem"
+  },
   "found": false,
   "data": [
-    { "text": "[Hint]: " },
-    { "type": "player_id", "text": "3" },
-    { "text": "'s " },
-    { "type": "item_id", "text": "501", "player": 3, "flags": 0 },
-    { "text": " is at " },
-    { "type": "location_id", "text": "400", "player": 2 },
-    { "text": " in " },
-    { "type": "player_id", "text": "2" },
-    { "text": "'s World. " },
-    { "type": "hint_status", "text": "(not found)" }
+    {
+      "text": "[Hint]: "
+    },
+    {
+      "type": "player_id",
+      "text": "3"
+    },
+    {
+      "text": "'s "
+    },
+    {
+      "type": "item_id",
+      "text": "501",
+      "player": 3,
+      "flags": 0
+    },
+    {
+      "text": " is at "
+    },
+    {
+      "type": "location_id",
+      "text": "400",
+      "player": 2
+    },
+    {
+      "text": " in "
+    },
+    {
+      "type": "player_id",
+      "text": "2"
+    },
+    {
+      "text": "'s World. "
+    },
+    {
+      "type": "hint_status",
+      "text": "(not found)"
+    }
   ]
 }
