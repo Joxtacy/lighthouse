@@ -89,12 +89,110 @@
     return location.origin + p.overlayPath;
   }
 
+  // ---------- run timer ----------
+
+  const TIMER_LABEL = { idle: "Not started", running: "Running", paused: "Paused", finished: "Finished" };
+  const TIMER_BUTTONS = {
+    idle: [["start", "Start"]],
+    running: [["pause", "Pause"], ["finish", "Finish"], ["reset", "Reset"]],
+    paused: [["resume", "Resume"], ["finish", "Finish"], ["reset", "Reset"]],
+    finished: [["reset", "Reset"]],
+  };
+  const timers = new Map(); // slug -> { timer, offset, timeEl, colors }
+
+  function elapsed(t, offset) {
+    if (t.startedAt == null) return 0;
+    const end = t.state === "finished" ? t.finishedAt : t.state === "paused" ? t.pausedAt : Date.now() + offset;
+    return Math.max(0, end - t.startedAt - t.pausedMs);
+  }
+
+  function formatTime(ms) {
+    const tenths = Math.floor(ms / 100);
+    const s = Math.floor(tenths / 10);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}.${tenths % 10}`;
+  }
+
+  const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+  /** The part of the timer UI that changes with the timer's state (rebuilt only when the state changes). */
+  function renderTimerState(p) {
+    const t = p.timer;
+    const timeEl = h("span", { class: "timer-time", style: { "--c": p.timerColors[t.state] } }, formatTime(t.elapsedMs));
+    timers.set(p.slug, { timer: t, offset: t.serverTime - Date.now(), timeEl });
+    const goals = t.goals.map((g) =>
+      h("li", {}, "✓ ", g.slot, " ",
+        h("span", { class: "muted" },
+          g.beforeStart ? "already done at start" : "goal at " + (g.approximate ? "≈ " : "") + clock(g.at),
+          g.approximate ? h("span", { class: "sr-only" }, " (approximate: noticed on reconnect)") : null)),
+    );
+    return [
+      h("div", { class: "timer-head" },
+        timeEl,
+        h("span", { class: "timer-state" }, TIMER_LABEL[t.state] + (t.state === "finished" && t.finishedBy ? ` by ${t.finishedBy}` : ""))),
+      h("div", { class: "timer-controls" },
+        ...TIMER_BUTTONS[t.state].map(([action, label]) =>
+          h("button", { type: "button", "data-action": `timer-${action}`, onclick: () => timerAction(p, action) }, label))),
+      goals.length ? h("ul", { class: "goals", "aria-label": "Goals reached" }, ...goals) : null,
+    ];
+  }
+
+  function renderTimer(p) {
+    const stateEl = h("div", { class: "timer-state-box" }, ...renderTimerState(p));
+    const urlInput = h("input", { readonly: true, value: location.origin + p.timerOverlayPath, "aria-label": `Timer overlay URL for ${p.name}` });
+    const copyBtn = h("button", { type: "button", "data-action": "copy-timer", onclick: () => copy(urlInput, copyBtn) }, "Copy timer overlay URL");
+    const finishSelect = h("select", { "data-action": "timer-finish-when", "aria-label": "Finish the timer when",
+      onchange: (e) => saveSettings(p, { timerFinishWhen: e.target.value }) },
+      ...[["all", "all my slots reach their goal"], ["any", "any of my slots reaches its goal"], ["everyone", "everyone in the multiworld is done"]]
+        .map(([v, label]) => h("option", { value: v, selected: p.timerFinishWhen === v }, label)));
+    const colorInput = (state) =>
+      h("label", { class: "swatch" },
+        h("input", { type: "color", value: p.timerColors[state], "data-action": `timer-color-${state}`,
+          onchange: (e) => saveSettings(p, { timerColors: { [state]: e.target.value } }) }),
+        TIMER_LABEL[state]);
+    const el = h("section", { class: "timer", "aria-label": "Run timer" },
+      h("h3", {}, "Run timer"),
+      stateEl,
+      h("div", { class: "timer-settings" },
+        h("label", {}, "Finish when ", finishSelect),
+        h("div", { class: "swatches", role: "group", "aria-label": "Timer colours" }, ...["idle", "running", "paused", "finished"].map(colorInput))),
+      h("div", { class: "url" }, urlInput, copyBtn),
+    );
+    return { el, stateEl };
+  }
+
+  // Animate every visible timer locally; the API only reports state changes.
+  setInterval(() => {
+    for (const { timer, offset, timeEl } of timers.values()) {
+      if (timer.state === "running") timeEl.textContent = formatTime(elapsed(timer, offset));
+    }
+  }, 100);
+
+  async function timerAction(p, action) {
+    try {
+      await api("POST", `/api/profiles/${encodeURIComponent(p.slug)}/timer/${action}`);
+    } catch (err) {
+      alert(err.message);
+    }
+    refresh();
+  }
+
+  async function saveSettings(p, body) {
+    try {
+      await api("PUT", `/api/profiles/${encodeURIComponent(p.slug)}`, body);
+    } catch (err) {
+      alert(err.message);
+    }
+    refresh();
+  }
+
   function renderCard(p) {
     const slotsEl = h("ul", { class: "slots", "aria-label": "Slots" }, ...renderSlots(p));
     const urlInput = h("input", { readonly: true, value: overlayUrl(p), "aria-label": `Overlay URL for ${p.name}` });
     const copyBtn = h("button", { type: "button", "data-action": "copy", onclick: () => copy(urlInput, copyBtn) }, "Copy overlay URL");
     const modeBtn = (mode, label) =>
       h("button", { type: "button", "data-action": `mode-${mode}`, "aria-pressed": String(p.mode === mode), onclick: () => setMode(p, mode) }, label);
+    const timerParts = renderTimer(p);
     const el = h("li", { class: "card" + (p.enabled ? "" : " disabled") },
       h("div", { class: "card-head" },
         h("h2", {}, p.name),
@@ -106,6 +204,7 @@
       slotsEl,
       h("div", { class: "mode", role: "group", "aria-label": "Show" }, modeBtn("all", "Whole feed"), modeBtn("mine", "Only my slots")),
       h("div", { class: "url" }, urlInput, copyBtn),
+      timerParts.el,
       h("div", { class: "card-actions" },
         h("button", { type: "button", "data-action": "enabled", onclick: () => toggleEnabled(p) }, p.enabled ? "Disable" : "Enable"),
         h("button", { type: "button", "data-action": "edit", onclick: () => openEdit(p.slug) }, "Edit"),
@@ -114,8 +213,11 @@
         h("button", { type: "button", class: "danger", onclick: () => remove(p) }, "Delete"),
       ),
     );
-    return { el, slotsEl };
+    return { el, slotsEl, timerStateEl: timerParts.stateEl };
   }
+
+  /** The timer's state as it affects the UI (without the moving parts). */
+  const timerKey = (t) => JSON.stringify({ ...t, serverTime: 0, elapsedMs: 0 });
 
   /** Rebuilds a card only when its settings change; otherwise just its status chips (no focus loss). */
   function render(profiles) {
@@ -123,23 +225,29 @@
     const seen = new Set();
     const ordered = profiles.map((p) => {
       seen.add(p.slug);
-      const { slotStatus, ...settings } = p;
+      const { slotStatus, timer, ...settings } = p;
       const key = JSON.stringify(settings);
       let card = cards.get(p.slug);
       if (!card || card.key !== key) {
         // Keep keyboard focus on the same control when a card is rebuilt.
         const focused = card && card.el.contains(document.activeElement) ? document.activeElement.dataset.action : null;
         const old = card;
-        card = { ...renderCard(p), key };
+        card = { ...renderCard(p), key, timerKey: timerKey(timer) };
         cards.set(p.slug, card);
         if (old) old.el.replaceWith(card.el);
         if (focused) card.el.querySelector(`[data-action="${focused}"]`)?.focus();
       } else {
         card.slotsEl.replaceChildren(...renderSlots(p));
+        if (card.timerKey !== timerKey(timer)) {
+          const focused = card.timerStateEl.contains(document.activeElement);
+          card.timerStateEl.replaceChildren(...renderTimerState(p));
+          card.timerKey = timerKey(timer);
+          if (focused) card.timerStateEl.querySelector("button")?.focus();
+        }
       }
       return card.el;
     });
-    for (const slug of [...cards.keys()]) if (!seen.has(slug)) cards.delete(slug);
+    for (const slug of [...cards.keys()]) if (!seen.has(slug)) (cards.delete(slug), timers.delete(slug));
     // Only touch the list's children if membership or order changed.
     const current = [...listEl.children];
     if (current.length !== ordered.length || current.some((el, i) => el !== ordered[i])) listEl.replaceChildren(...ordered);

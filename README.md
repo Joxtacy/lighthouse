@@ -5,6 +5,7 @@ A small self-hosted service that connects to [Archipelago](https://archipelago.g
 - **Profiles:** a server, its password, your slots, and display options. They're stored in SQLite and managed in a web UI.
 - **Overlay:** each profile gets a stable URL, `/overlay/<slug>`, to use as an OBS browser source. The page is transparent apart from its entry panels.
 - **Modes:** *Whole feed* or *Only my slots*. Switch from a Stream Deck with one HTTP call, and the overlay changes immediately.
+- **Run timer:** a separate overlay, `/overlay/<slug>/timer`, that stops by itself when your slots reach their goal. There's no comparison with earlier runs.
 - **History:** recent entries survive OBS and service restarts. A profile's history is cleared automatically when it connects to a different multiworld.
 
 It connects as a text-only client (`TextOnly` tag). It never checks locations, receives items, or sends chat.
@@ -68,6 +69,22 @@ What the overlay shows:
 - **Notices:** a short line appears when a slot disconnects or its connection is refused, e.g. "unknown slot name" or "wrong password". No server or password details are ever shown.
 - **Hidden:** `!commands` that players type (`!hint …`, `!countdown`) are left out.
 
+## Run timer
+
+Each profile has one timer, with its own OBS browser source: `/overlay/<slug>/timer`. "Copy timer overlay URL" in the admin page gives you the address.
+
+- **Display:** the page is transparent and shows only the time, as `H:MM:SS` with smaller tenths (`1:23:45.6`). Resize the browser source to set the size; the text fills it.
+- **Colours:** the time is coloured by state: not started, running, paused or finished. All four colours are set per profile in the admin page.
+- **Stops by itself** when the profile's finish condition is met:
+  - **All my slots** (default): every slot in the profile has reached its goal.
+  - **Any of my slots:** the first one to reach its goal.
+  - **Everyone:** the whole multiworld is done (the server's "Team #1 has completed all of their games!" message).
+- **Finish time:** the timer stops at the moment the server reported the deciding goal. Underneath it, small text shows who finished last.
+- **Goals while the service was down:** the service checks each slot's status when it reconnects. A goal found that way stops the timer at the moment it was noticed, and the admin page marks it with "≈".
+- **Restarted runs:** slots that had already reached their goal when you pressed start count as done, but never stop the timer by themselves. Restarting a run in an old room therefore doesn't stop it straight away.
+- **Manual controls:** start, pause, resume, finish (a fallback) and reset. Reset also clears the recorded goals.
+- **Restarts:** the timer is stored as timestamps, so restarting the service or OBS doesn't lose a running timer.
+
 ## Stream Deck (StreamController)
 
 Use a **Command** action that calls the mode endpoint.
@@ -92,6 +109,18 @@ StreamController is a Flatpak, and command actions run inside its sandbox. That 
 flatpak override --user --share=network com.core447.StreamController
 ```
 
+For the run timer:
+
+```bash
+# start / pause / resume, depending on the timer's state
+curl -fsS -X POST http://homelab:8080/api/profiles/<slug>/timer/toggle
+
+# back to 0:00:00.0 (also clears recorded goals)
+curl -fsS -X POST http://homelab:8080/api/profiles/<slug>/timer/reset
+```
+
+`toggle` never fails, so a button can't show an error. After the timer has finished, it does nothing until you reset.
+
 You can also enable or disable a profile's connections the same way: `POST /api/profiles/<slug>/enable` and `/disable`.
 
 ## HTTP API
@@ -104,12 +133,14 @@ Every request and response body is JSON. Errors come back as `{ "error": "messag
 | GET | `/overlay/:slug` | Overlay page |
 | GET | `/healthz` | `{"ok":true}` |
 | GET | `/api/profiles` | All profiles with live slot status (never includes passwords) |
-| POST 🔒 | `/api/profiles` | Create: `{slug, name, server, password?, slots, mode?, fontSize?, maxEntries?, enabled?}`. `slots` can be a list or a comma-separated string. |
+| POST 🔒 | `/api/profiles` | Create: `{slug, name, server, password?, slots, mode?, fontSize?, maxEntries?, enabled?, timerFinishWhen?, timerColors?}`. `slots` can be a list or a comma-separated string. `timerFinishWhen` is `all`, `any` or `everyone`. `timerColors` is `{idle, running, paused, finished}` as `#rrggbb`, and a partial object updates only the colours it names. |
 | GET 🔒 | `/api/profiles/:slug` | One profile, including its password (for the edit form) |
 | PUT 🔒 | `/api/profiles/:slug` | Update any fields except `slug`. Leaving out `password` keeps the current one. Changing server, password or slots reconnects. |
 | DELETE 🔒 | `/api/profiles/:slug` | Delete the profile and its history |
 | POST 🔒 | `/api/profiles/:slug/enable`, `/disable` | Start or stop its connections |
 | POST 🔒 | `/api/profiles/:slug/mode/:mode` | `all`, `mine` or `toggle` |
+| POST 🔒 | `/api/profiles/:slug/timer/:action` | `start`, `pause`, `resume`, `toggle`, `reset` or `finish`. Returns the timer. Repeating an action that already took effect does nothing. An action that makes no sense in the current state (e.g. `pause` before start) returns 409. |
+| GET | `/overlay/:slug/timer` | Run timer page |
 | GET | `/api/profiles/:slug/stream` | Server-Sent Events for the overlay (see below) |
 
 **Stream events:**
@@ -117,6 +148,9 @@ Every request and response body is JSON. Errors come back as `{ "error": "messag
 - `event`: one new entry.
 - `status`: an updated slot legend.
 - `config`: changed display settings.
+- `timer`: the run timer, sent only when its state changes. The snapshot and every `timer` message carry `serverTime`, so the page can animate locally and correct for clock differences.
+
+Add `?events=0` to get the snapshot and timer without the feed. The timer page does this.
 
 Event parts are already resolved to names, and colours are named from Archipelago's default palette.
 
@@ -128,7 +162,8 @@ Event parts are already resolved to names, and colours are named from Archipelag
   - Silent servers time out after 20 s.
 - **Names:** the service resolves item, location and player names itself. Data packages are fetched once per room and cached by checksum across profiles.
 - **Duplicates:** with two of your slots connected, most events arrive twice. A copy from your other slot is dropped; a real repeat on one connection (the same chat line twice) is kept.
-- **"Only my slots":** the overlay filters on the slot each event involves. That's the receiving slot, the sending slot, or the slot that triggered it, and it includes item-link groups you belong to. Chat, server messages and countdowns are always shown.
+- **"Only my slots":** the overlay filters on the slot each event involves. That's the receiving slot, the sending slot, or the slot that triggered it, and it includes item-link groups you belong to. Chat, server messages, countdowns and the "all games completed" message are always shown.
+- **Goals:** the service detects them from the server's `Goal` messages and from each slot's status key (`_read_client_status_{team}_{slot}`, where 30 means goal), which it reads on every connect.
 
 ## Development
 

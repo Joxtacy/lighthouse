@@ -54,6 +54,19 @@ a { color: var(--teal); }
 .card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .url { display: flex; gap: .5rem; margin: 0 0 .8rem; }
 .mode { display: inline-flex; gap: .4rem; margin: 0 0 .8rem; }
+.timer { border-top: 1px solid var(--border); margin: .4rem 0 .9rem; padding-top: .8rem; }
+.timer h3 { margin: 0 0 .5rem; font-size: 1rem; color: var(--sand); }
+.timer-head { display: flex; align-items: baseline; gap: .75rem; flex-wrap: wrap; }
+.timer-time { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--c); }
+.timer-state { color: var(--muted); }
+.timer-controls { display: flex; gap: .5rem; margin: .5rem 0; }
+.goals { list-style: none; margin: 0 0 .5rem; padding: 0; display: flex; flex-wrap: wrap; gap: .2rem 1.2rem; font-size: .9rem; }
+.timer-settings { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.2rem; margin: .4rem 0 .8rem; }
+.timer-settings select { width: auto; }
+.swatches { display: flex; flex-wrap: wrap; gap: .4rem .9rem; }
+.swatch { display: inline-flex; align-items: center; gap: .35rem; font-size: .9rem; color: var(--muted); }
+.swatch input { width: 2rem; height: 1.6rem; padding: 0; border-radius: 4px; cursor: pointer; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .url input { flex: 1; min-width: 0; }
 
 input, select {
