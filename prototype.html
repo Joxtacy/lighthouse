@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Archipelago feed</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ocean: rgba(14, 27, 44, 0.74);
+    --ocean-solid: #0e1b2c;
+    --sand: #e2cd96;
+    --teal: #7fc1c6;
+    --text: #c9d6d8;
+    --muted: #8fa3ad;
+    --useful: #8fc9f0;
+    --trap: #e58a8a;
+    --filler: #aebcc4;
+    --fs: 18px;
+  }
+  html, body {
+    margin: 0; height: 100%; background: transparent; overflow: hidden;
+    font-family: "Atkinson Hyperlegible", system-ui, sans-serif;
+    font-size: var(--fs); color: var(--text); line-height: 1.35;
+  }
+
+  /* ---------- feed ---------- */
+  #feed-view { display: none; height: 100%; flex-direction: column; }
+  #legend {
+    display: flex; flex-wrap: wrap; gap: 6px 12px; padding: 10px 12px 8px;
+    font-size: 0.78em; color: var(--muted);
+  }
+  .chip { display: inline-flex; align-items: center; gap: 6px; }
+  .chip .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); opacity: .35; }
+  .chip.online .dot { opacity: 1; box-shadow: 0 0 6px var(--c); }
+  .chip .mode { margin-left: auto; }
+  #feed {
+    flex: 1; display: flex; flex-direction: column; justify-content: flex-end;
+    overflow: hidden; padding: 0 8px 8px;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16%);
+            mask-image: linear-gradient(to bottom, transparent 0, #000 16%);
+  }
+  .entry {
+    background: var(--ocean); border-left: 3px solid var(--marker, transparent);
+    border-radius: 3px; padding: 7px 10px; margin-top: 6px;
+    overflow-wrap: anywhere;
+    animation: arrive .35s ease-out;
+  }
+  .entry.key { border-left-width: 5px; background: rgba(30, 48, 62, 0.86); }
+  .entry.system { color: var(--muted); font-style: italic; }
+  @keyframes arrive { from { opacity: 0; transform: translateX(14px); } }
+  @media (prefers-reduced-motion: reduce) { .entry { animation: none; } }
+
+  /* Archipelago's default client colours */
+  .c-red { color: #EE0000; } .c-green { color: #00FF7F; } .c-yellow { color: #FAFAD2; }
+  .c-blue { color: #6495ED; } .c-magenta { color: #EE00EE; } .c-cyan { color: #00EEEE; }
+  .c-slateblue { color: #6D8BE8; } .c-plum { color: #AF99EF; } .c-salmon { color: #FA8072; }
+  .c-white { color: #FFFFFF; } .c-orange { color: #FF7700; }
+  .c-bold { font-weight: 700; } .c-underline { text-decoration: underline; }
+
+  /* ---------- setup ---------- */
+  #setup {
+    display: none; max-width: 30rem; margin: 2rem auto; padding: 1.5rem;
+    background: var(--ocean-solid); border: 1px solid rgba(226,205,150,.35); border-radius: 6px;
+    font-size: 16px;
+  }
+  #setup h1 { font-size: 1.3rem; margin: 0 0 .25rem; color: var(--sand); }
+  #setup p { margin: 0 0 1rem; color: var(--muted); }
+  #setup label { display: block; margin: .8rem 0 .25rem; color: var(--text); }
+  #setup input, #setup select {
+    width: 100%; box-sizing: border-box; padding: .5rem .6rem; font: inherit;
+    background: #132539; color: var(--text); border: 1px solid #2c4a5e; border-radius: 4px;
+  }
+  #setup input:focus-visible, #setup select:focus-visible, #setup button:focus-visible {
+    outline: 2px solid var(--sand); outline-offset: 2px;
+  }
+  #setup .hint { font-size: .85rem; color: var(--muted); margin-top: .25rem; }
+  #setup .row { display: flex; gap: .75rem; } #setup .row > div { flex: 1; }
+  #setup button {
+    margin-top: 1.2rem; padding: .6rem 1rem; font: inherit; font-weight: 700; cursor: pointer;
+    background: var(--sand); color: var(--ocean-solid); border: 0; border-radius: 4px;
+  }
+  #out { margin-top: 1rem; display: none; }
+  #out textarea {
+    width: 100%; box-sizing: border-box; height: 6rem; font: 13px/1.4 monospace;
+    background: #132539; color: var(--text); border: 1px solid #2c4a5e; border-radius: 4px; padding: .5rem;
+  }
+</style>
+</head>
+<body>
+
+<div id="feed-view">
+  <div id="legend"></div>
+  <div id="feed" aria-live="polite"></div>
+</div>
+
+<form id="setup">
+  <h1>Archipelago feed</h1>
+  <p>Connect one or more slots and build the URL for your OBS browser source.</p>
+  <label for="f-server">Server</label>
+  <input id="f-server" placeholder="archipelago.gg:38281" required>
+  <label for="f-slots">Slot names</label>
+  <input id="f-slots" placeholder="Jesper-SM64, Jesper-Refunct" required>
+  <div class="hint">Separate several slots with commas.</div>
+  <label for="f-pass">Password</label>
+  <input id="f-pass" type="password" placeholder="Leave empty if none">
+  <div class="row">
+    <div>
+      <label for="f-mode">Show</label>
+      <select id="f-mode">
+        <option value="all">Whole feed</option>
+        <option value="mine">Only my slots</option>
+      </select>
+    </div>
+    <div>
+      <label for="f-fs">Text size (px)</label>
+      <input id="f-fs" type="number" min="10" max="40" value="18">
+    </div>
+  </div>
+  <button type="submit">Build feed URL</button>
+  <button type="button" id="demo-btn" style="background:transparent;color:var(--sand);border:1px solid var(--sand);margin-left:.5rem">Preview with sample data</button>
+  <div id="out">
+    <label for="url">Paste this into the OBS browser source URL field</label>
+    <textarea id="url" readonly></textarea>
+    <div class="hint">Set the browser source to 480 × 810. Press M in OBS's Interact window to switch between the whole feed and only your slots.</div>
+  </div>
+</form>
+
+<script>
+(() => {
+  const P = new URLSearchParams(location.search);
+  const MARKERS = ["#e2cd96", "#7fc1c6", "#b9d48a", "#d9a0a8", "#c3a6e0"];
+  const SHOWN = new Set(["ItemSend", "ItemCheat", "Hint", "Goal", "Release", "Collect", "Chat", "ServerChat", "Countdown"]);
+  const MAX = Math.max(5, parseInt(P.get("max") || "30", 10));
+
+  let mode = P.get("mode") === "mine" ? "mine" : "all";
+  if (P.get("fs")) document.documentElement.style.setProperty("--fs", parseInt(P.get("fs"), 10) + "px");
+
+  // ---------- setup screen ----------
+  const slotNames = (P.get("slots") || "").split(",").map(s => s.trim()).filter(Boolean);
+  if ((!P.get("server") || !slotNames.length) && !P.get("demo")) {
+    const form = document.getElementById("setup");
+    form.style.display = "block";
+    form.addEventListener("submit", e => {
+      e.preventDefault();
+      const u = new URL(location.href.split("?")[0]);
+      u.searchParams.set("server", document.getElementById("f-server").value.trim());
+      u.searchParams.set("slots", document.getElementById("f-slots").value.trim());
+      const pw = document.getElementById("f-pass").value;
+      if (pw) u.searchParams.set("password", pw);
+      u.searchParams.set("mode", document.getElementById("f-mode").value);
+      u.searchParams.set("fs", document.getElementById("f-fs").value || "18");
+      const ta = document.getElementById("url");
+      ta.value = u.toString();
+      document.getElementById("out").style.display = "block";
+      ta.select();
+    });
+    document.getElementById("demo-btn").addEventListener("click", () => {
+      location.search = "?demo=1&fs=" + (document.getElementById("f-fs").value || "18");
+    });
+    return;
+  }
+
+  // ---------- shared state ----------
+  document.getElementById("feed-view").style.display = "flex";
+  const feedEl = document.getElementById("feed");
+  const legendEl = document.getElementById("legend");
+  const slotInfo = {};          // slot id (string) -> {name, game}
+  const mySlots = new Map();    // slot id (number) -> marker colour
+  const names = {};             // game -> {items: {id: name}, locations: {id: name}}
+  const seen = new Map();       // dedupe key -> timestamp
+  const history = [];           // raw messages, so the view can be re-filtered
+
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const gameOf = slot => (slotInfo[String(slot)] || {}).game;
+  const playerName = slot => (slotInfo[String(slot)] || {}).name || ("Player " + slot);
+
+  function itemName(id, slot) {
+    const g = names[gameOf(slot)];
+    return (g && g.items[id]) || ("Item " + id);
+  }
+  function locationName(id, slot) {
+    const g = names[gameOf(slot)];
+    return (g && g.locations[id]) || ("Location " + id);
+  }
+
+  const span = (cls, text) => `<span class="${cls}">${esc(text)}</span>`;
+
+  function hintColour(text) {
+    const t = text.toLowerCase();
+    if (t.includes("not found")) return "c-red";
+    if (t.includes("found")) return "c-green";
+    if (t.includes("no priority")) return "c-slateblue";
+    if (t.includes("priority")) return "c-plum";
+    if (t.includes("avoid")) return "c-salmon";
+    return "c-white";
+  }
+
+  function renderPart(p) {
+    switch (p.type) {
+      case "player_id": {
+        const id = Number(p.text);
+        return span(mySlots.has(id) ? "c-magenta" : "c-yellow", playerName(id));
+      }
+      case "player_name":
+        return span("c-yellow", p.text);
+      case "item_id":
+      case "item_name": {
+        const f = p.flags || 0;
+        const cls = f & 1 ? "c-plum" : f & 2 ? "c-slateblue" : f & 4 ? "c-salmon" : "c-cyan";
+        const label = p.type === "item_id" ? itemName(Number(p.text), p.player) : p.text;
+        return span(cls, label);
+      }
+      case "location_id":
+        return span("c-green", locationName(Number(p.text), p.player));
+      case "location_name":
+        return span("c-green", p.text);
+      case "entrance_name":
+        return span("c-blue", p.text);
+      case "hint_status":
+        return span(hintColour(p.text || ""), p.text || "");
+      case "color":
+        return span((p.color || "").split(/[;,\s]+/).filter(Boolean).map(c => "c-" + c.replace(/_bg$/, "")).join(" "), p.text || "");
+      default:
+        return esc(p.text || "");
+    }
+  }
+
+  // Which of my slots does this message involve? Returns the first match or null.
+  function involved(msg) {
+    const ids = [];
+    if (msg.receiving != null) ids.push(msg.receiving);
+    if (msg.item && msg.item.player != null) ids.push(msg.item.player);
+    if (msg.slot != null) ids.push(msg.slot);
+    return ids.find(id => mySlots.has(id)) ?? null;
+  }
+
+  function visible(msg) {
+    if (msg.type === "Chat" || msg.type === "ServerChat" || msg.type === "Countdown") return true;
+    return mode === "all" || involved(msg) !== null;
+  }
+
+  function build(msg) {
+    const el = document.createElement("div");
+    el.className = "entry";
+    const who = involved(msg);
+    if (who !== null) el.style.setProperty("--marker", mySlots.get(who));
+    // Progression items arriving in one of my games get extra emphasis.
+    if (msg.type === "ItemSend" && mySlots.has(msg.receiving) && msg.item && (msg.item.flags & 1)) el.classList.add("key");
+    if (msg.system) el.classList.add("system");
+    el.innerHTML = msg.system ? esc(msg.system) : msg.data.map(renderPart).join("");
+    return el;
+  }
+
+  function redraw() {
+    feedEl.replaceChildren(...history.filter(visible).slice(-MAX).map(build).map(el => (el.style.animation = "none", el)));
+  }
+
+  function add(msg) {
+    history.push(msg);
+    if (history.length > 500) history.splice(0, history.length - 500);
+    if (!visible(msg)) return;
+    feedEl.appendChild(build(msg));
+    while (feedEl.children.length > MAX) feedEl.firstElementChild.remove();
+  }
+
+  function drawLegend() {
+    legendEl.innerHTML = conns.map(c =>
+      `<span class="chip ${c.online ? "online" : ""}" style="--c:${c.color}"><span class="dot"></span>${esc(c.name)}</span>`
+    ).join("") + `<span class="chip mode">${mode === "all" ? "Whole feed" : "My slots"}</span>`;
+  }
+
+  // Press M (in OBS: right-click the source → Interact) to switch modes.
+  addEventListener("keydown", e => {
+    if (e.key.toLowerCase() === "m") { mode = mode === "all" ? "mine" : "all"; drawLegend(); redraw(); }
+  });
+
+  // ---------- demo data ----------
+  if (P.get("demo")) {
+    const demoSlots = { 1: ["Jesper-SM64", "Super Mario 64"], 2: ["Jesper-Refunct", "Refunct"], 3: ["Mika", "A Link to the Past"], 4: ["Sora", "Hollow Knight"] };
+    for (const [id, [n, g]] of Object.entries(demoSlots)) slotInfo[id] = { name: n, game: g };
+    mySlots.set(1, MARKERS[0]); mySlots.set(2, MARKERS[1]);
+    var conns = [{ name: "Jesper-SM64", color: MARKERS[0], online: true }, { name: "Jesper-Refunct", color: MARKERS[1], online: true }];
+    const pl = id => ({ type: "player_id", text: String(id) });
+    const it = (t, f, p) => ({ type: "item_name", text: t, flags: f, player: p });
+    const lo = t => ({ type: "location_name", text: t });
+    const send = (from, to, item, flags, loc) => ({ type: "ItemSend", receiving: to, item: { player: from, flags },
+      data: from === to ? [pl(from), { text: " found their " }, it(item, flags, to), { text: " (" }, lo(loc), { text: ")" }]
+                        : [pl(from), { text: " sent " }, it(item, flags, to), { text: " to " }, pl(to), { text: " (" }, lo(loc), { text: ")" }] });
+    const samples = [
+      send(3, 1, "Power Star", 1, "Desert Palace - Big Chest"),
+      send(4, 3, "Rupees (20)", 0, "Crossroads - Geo Rock"),
+      send(2, 4, "Mantis Claw", 1, "Button 12"),
+      send(1, 1, "Cannon Unlock BoB", 1, "BoB: Big Bob-Omb on the Summit"),
+      send(4, 2, "Ledge Grab", 2, "Greenpath - Vessel Fragment"),
+      { type: "Chat", slot: 3, data: [{ text: "Mika: anyone have my hookshot?" }] },
+      send(3, 4, "Ice Trap", 4, "Kakariko Well - Top"),
+      send(1, 3, "Hookshot", 1, "WF: Chip off Whomp's Block"),
+      { type: "Hint", receiving: 2, item: { player: 4, flags: 1 }, data: [{ text: "[Hint]: " }, pl(2), { text: "'s " }, it("Jump Pad", 1, 2), { text: " is at " }, lo("King's Pass - Fury"), { text: " in " }, pl(4), { text: "'s World. " }, { type: "hint_status", text: "(not found)" }] },
+      send(4, 1, "1-Up Mushroom", 0, "Dirtmouth - Sly"),
+    ];
+    drawLegend();
+    let i = 0;
+    const tick = () => { add(samples[i % samples.length]); i++; setTimeout(tick, 1800); };
+    tick();
+    return;
+  }
+
+  // ---------- live connections ----------
+  const server = P.get("server");
+  const password = P.get("password") || "";
+  const urls = /^wss?:\/\//.test(server) ? [server] : ["wss://" + server, "ws://" + server];
+  var conns = slotNames.map((name, i) => ({ name, color: MARKERS[i % MARKERS.length], online: false, tries: 0 }));
+  let packageRequested = false;
+
+  function system(text) { add({ system: text }); }
+
+  function connect(c, urlIndex = 0) {
+    let opened = false;
+    const ws = new WebSocket(urls[urlIndex]);
+    c.ws = ws;
+    ws.onopen = () => { opened = true; };
+    ws.onmessage = ev => {
+      let packets;
+      try { packets = JSON.parse(ev.data); } catch { return; }
+      for (const pkt of packets) handle(c, ws, pkt);
+    };
+    ws.onclose = () => {
+      const wasOnline = c.online;
+      c.online = false; drawLegend();
+      if (!opened && urlIndex + 1 < urls.length) return connect(c, urlIndex + 1);
+      if (wasOnline) system(`${c.name} disconnected, reconnecting…`);
+      c.tries++;
+      setTimeout(() => connect(c), Math.min(30000, 2000 * c.tries));
+    };
+  }
+
+  function handle(c, ws, pkt) {
+    switch (pkt.cmd) {
+      case "RoomInfo":
+        if (!packageRequested) {
+          packageRequested = true;
+          ws.send(JSON.stringify([{ cmd: "GetDataPackage", games: pkt.games }]));
+        }
+        ws.send(JSON.stringify([{
+          cmd: "Connect", game: "", name: c.name, password,
+          uuid: crypto.randomUUID ? crypto.randomUUID() : String(Math.random()),
+          version: { major: 0, minor: 6, build: 0, class: "Version" },
+          items_handling: 0, tags: ["TextOnly"], slot_data: false,
+        }]));
+        break;
+      case "DataPackage":
+        for (const [game, d] of Object.entries(pkt.data.games || {})) {
+          const flip = o => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [v, k]));
+          names[game] = { items: flip(d.item_name_to_id), locations: flip(d.location_name_to_id) };
+        }
+        redraw();
+        break;
+      case "Connected":
+        Object.assign(slotInfo, pkt.slot_info || {});
+        mySlots.set(pkt.slot, c.color);
+        c.online = true; c.tries = 0;
+        drawLegend(); redraw();
+        break;
+      case "ConnectionRefused":
+        system(`${c.name}: connection refused (${(pkt.errors || []).join(", ") || "unknown reason"})`);
+        c.tries = 5;  // back off harder; likely a typo in the slot name or password
+        ws.close();
+        break;
+      case "PrintJSON": {
+        if (!SHOWN.has(pkt.type)) break;
+        // The same event reaches every connected slot; show it once.
+        const key = pkt.type + JSON.stringify(pkt.data);
+        const now = Date.now();
+        if (seen.has(key) && now - seen.get(key) < 4000) break;
+        seen.set(key, now);
+        if (seen.size > 400) for (const [k, t] of seen) if (now - t > 10000) seen.delete(k);
+        add(pkt);
+        break;
+      }
+    }
+  }
+
+  drawLegend();
+  conns.forEach(c => connect(c));
+})();
+</script>
+</body>
+</html>
