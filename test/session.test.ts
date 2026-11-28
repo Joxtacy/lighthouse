@@ -3,7 +3,7 @@ import { NameCache } from "../src/ap/names.ts";
 import type { ConnectionTiming } from "../src/ap/slot-connection.ts";
 import type { TimedEvent } from "../src/feed/normalise.ts";
 import { createLogger, setLogLevel } from "../src/log.ts";
-import { parseProfile } from "../src/profile.ts";
+import { parseProfile } from "../src/profiles/profile.ts";
 import { ProfileSession, type SlotStatus } from "../src/session/profile-session.ts";
 import { SessionManager } from "../src/session/manager.ts";
 import { startFakeServer, type FakeServer } from "./fake-ap-server.ts";

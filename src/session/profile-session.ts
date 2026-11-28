@@ -11,7 +11,7 @@ import { Emitter } from "../emitter.ts";
 import { Deduper, dedupeKey } from "../feed/dedupe.ts";
 import { normalise, SHOWN_TYPES, type TimedEvent } from "../feed/normalise.ts";
 import type { Logger } from "../log.ts";
-import type { Profile } from "../profile.ts";
+import type { Profile } from "../profiles/profile.ts";
 import { Room } from "./room.ts";
 
 /** Per-slot status as shown in the legend and admin UI. Never carries server or password details. */

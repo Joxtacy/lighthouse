@@ -1,5 +1,5 @@
 import { Emitter } from "../emitter.ts";
-import type { Mode, Profile } from "../profile.ts";
+import type { Mode, Profile } from "../profiles/profile.ts";
 import type { SlotStatus } from "../session/profile-session.ts";
 import type { SessionManager } from "../session/manager.ts";
 import type { NormalisedEvent } from "./normalise.ts";
@@ -41,7 +41,11 @@ export function overlayConfig(p: Profile): OverlayConfig {
   return { slug: p.slug, name: p.name, mode: p.mode, fontSize: p.fontSize, maxEntries: p.maxEntries };
 }
 
-type Subscriber = (msg: FeedMessage) => void;
+export interface Subscriber {
+  send(msg: FeedMessage): void;
+  /** The profile was deleted; end the stream. */
+  close(): void;
+}
 
 /**
  * Per-profile recent history and fan-out to overlay subscribers. Assigns event ids.
@@ -67,20 +71,25 @@ export class FeedHub extends Emitter<{ event: { slug: string; event: NormalisedE
       this.emit("event", { slug, event: ev });
       this.broadcast(slug, { type: "event", data: ev });
     });
-    manager.on("status", ({ slug }) => this.broadcast(slug, { type: "status", data: { slots: this.legend(slug) } }));
+    manager.on("status", ({ slug }) => this.statusChanged(slug));
+  }
+
+  /** Pushes the current legend; also call when a profile's slot list changes. */
+  statusChanged(slug: string) {
+    this.broadcast(slug, { type: "status", data: { slots: this.legend(slug) } });
   }
 
   /** Sends a snapshot, then live messages. Returns null for an unknown profile, else an unsubscribe function. */
-  subscribe(slug: string, fn: Subscriber): (() => void) | null {
+  subscribe(slug: string, sub: Subscriber): (() => void) | null {
     const snapshot = this.snapshot(slug);
     if (!snapshot) return null;
-    fn({ type: "snapshot", data: snapshot });
+    sub.send({ type: "snapshot", data: snapshot });
     const set = this.subscribers.get(slug) ?? new Set();
-    set.add(fn);
+    set.add(sub);
     this.subscribers.set(slug, set);
     return () => {
-      set.delete(fn);
-      if (!set.size) this.subscribers.delete(slug);
+      set.delete(sub);
+      if (!set.size && this.subscribers.get(slug) === set) this.subscribers.delete(slug);
     };
   }
 
@@ -90,9 +99,17 @@ export class FeedHub extends Emitter<{ event: { slug: string; event: NormalisedE
     return { config: overlayConfig(profile), slots: this.legend(slug), events: [...(this.history.get(slug) ?? [])] };
   }
 
-  /** Call after a profile's display settings change (milestone 4). */
+  /** Call after a profile's display settings (name, mode, font size, max entries) change. */
   configChanged(profile: Profile) {
     this.broadcast(profile.slug, { type: "config", data: overlayConfig(profile) });
+  }
+
+  /** Call after a profile is deleted: drops its history and ends its streams. */
+  removeProfile(slug: string) {
+    this.history.delete(slug);
+    const subs = this.subscribers.get(slug);
+    this.subscribers.delete(slug);
+    for (const sub of subs ?? []) sub.close();
   }
 
   subscriberCount(slug: string): number {
@@ -111,6 +128,6 @@ export class FeedHub extends Emitter<{ event: { slug: string; event: NormalisedE
   }
 
   private broadcast(slug: string, msg: FeedMessage) {
-    for (const fn of this.subscribers.get(slug) ?? []) fn(msg);
+    for (const sub of this.subscribers.get(slug) ?? []) sub.send(msg);
   }
 }

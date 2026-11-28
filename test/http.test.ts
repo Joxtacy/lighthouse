@@ -3,7 +3,7 @@ import type { ConnectionTiming } from "../src/ap/slot-connection.ts";
 import type { FeedMessage, Snapshot } from "../src/feed/hub.ts";
 import { setLogLevel } from "../src/log.ts";
 import { startService, type Service } from "../src/main.ts";
-import { parseProfile } from "../src/profile.ts";
+import { openDatabase } from "../src/db.ts";
 import { startFakeServer, type FakeServer } from "./fake-ap-server.ts";
 import { fixture } from "./fixtures/load.ts";
 import { GAMES, SLOTS } from "./fixtures/world.ts";
@@ -58,14 +58,10 @@ function openStream(path: string) {
 beforeAll(async () => {
   setLogLevel("error");
   fake = startFakeServer({ slots: SLOTS, games: GAMES, password: PASSWORD });
-  service = startService(
-    [
-      parseProfile({ slug: "main", name: "Main", server: fake.address, password: PASSWORD, slots: ["Jox_Peggle", "Jox_Refunct"], mode: "mine", fontSize: 22 }),
-      parseProfile({ slug: "typo", server: fake.address, password: PASSWORD, slots: ["Jox_Pegle"] }),
-      parseProfile({ slug: "off", server: fake.address, slots: ["Jox_Peggle"], enabled: false }),
-    ],
-    { port: 0, timing: TIMING, logEvents: false },
-  );
+  service = startService({ db: openDatabase(":memory:"), port: 0, timing: TIMING, logEvents: false });
+  service.profiles.create({ slug: "main", name: "Main", server: fake.address, password: PASSWORD, slots: ["Jox_Peggle", "Jox_Refunct"], mode: "mine", fontSize: 22 });
+  service.profiles.create({ slug: "typo", server: fake.address, password: PASSWORD, slots: ["Jox_Pegle"] });
+  service.profiles.create({ slug: "off", server: fake.address, slots: ["Jox_Peggle"], enabled: false });
   await waitFor(() => service.manager.statuses("main").every((s) => s.state === "online") && service.manager.statuses("main").length === 2, "main online");
 });
 

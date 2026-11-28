@@ -1,0 +1,102 @@
+import { overlayConfig, type FeedHub, type LegendSlot } from "../feed/hub.ts";
+import type { Logger } from "../log.ts";
+import type { SessionManager } from "../session/manager.ts";
+import { parseProfile, ValidationError, type Profile } from "./profile.ts";
+import type { ProfileStore, StoredProfile } from "./store.ts";
+
+export class NotFoundError extends Error {}
+
+/** A profile as the admin UI sees it. The password is only included where asked for. */
+export interface AdminProfile extends Omit<StoredProfile, "password"> {
+  password?: string;
+  hasPassword: boolean;
+  overlayPath: string;
+  slotStatus: LegendSlot[];
+}
+
+/**
+ * Profile operations: the store is the source of truth; every change is applied to the running
+ * sessions and pushed to open overlays.
+ */
+export class ProfileService {
+  constructor(
+    private readonly store: ProfileStore,
+    private readonly manager: SessionManager,
+    private readonly hub: FeedHub,
+    private readonly log: Logger,
+  ) {}
+
+  /** Starts sessions for all enabled profiles. */
+  startAll() {
+    for (const p of this.store.list()) this.manager.apply(p);
+  }
+
+  list(): AdminProfile[] {
+    return this.store.list().map((p) => this.view(p, false));
+  }
+
+  get(slug: string, withPassword = false): AdminProfile {
+    return this.view(this.require(slug), withPassword);
+  }
+
+  /** Throws ValidationError or SlugTakenError. */
+  create(input: unknown): AdminProfile {
+    const profile = this.store.create(parseProfile(input));
+    this.log.info("profile created", { slug: profile.slug });
+    this.manager.apply(profile);
+    return this.view(profile, false);
+  }
+
+  /**
+   * Replaces a profile's settings. The slug can't change (overlay URLs depend on it).
+   * An omitted password keeps the current one. Reconnects only if server, password or slots changed.
+   */
+  update(slug: string, input: unknown): AdminProfile {
+    const current = this.require(slug);
+    if (typeof input !== "object" || input === null || Array.isArray(input)) throw new ValidationError("profile must be an object");
+    const body = input as Record<string, unknown>;
+    if (body.slug !== undefined && body.slug !== slug) throw new ValidationError("slug can't be changed");
+    const { createdAt: _c, updatedAt: _u, ...base } = current;
+    const next = parseProfile({ ...base, ...body, slug, password: body.password ?? current.password });
+    return this.save(current, next);
+  }
+
+  setEnabled(slug: string, enabled: boolean): AdminProfile {
+    const current = this.require(slug);
+    return this.save(current, { ...current, enabled });
+  }
+
+  delete(slug: string) {
+    if (!this.store.delete(slug)) throw new NotFoundError(`no profile "${slug}"`);
+    this.manager.stop(slug);
+    this.hub.removeProfile(slug);
+    this.log.info("profile deleted", { slug });
+  }
+
+  private save(current: StoredProfile, next: Profile): AdminProfile {
+    const saved = this.store.update(next);
+    if (!saved) throw new NotFoundError(`no profile "${current.slug}"`);
+    this.manager.apply(saved);
+    if (JSON.stringify(overlayConfig(current)) !== JSON.stringify(overlayConfig(saved))) this.hub.configChanged(saved);
+    if (JSON.stringify(current.slots) !== JSON.stringify(saved.slots)) this.hub.statusChanged(saved.slug);
+    this.log.info("profile updated", { slug: saved.slug });
+    return this.view(saved, false);
+  }
+
+  private require(slug: string): StoredProfile {
+    const p = this.store.get(slug);
+    if (!p) throw new NotFoundError(`no profile "${slug}"`);
+    return p;
+  }
+
+  private view(p: StoredProfile, withPassword: boolean): AdminProfile {
+    const { password, ...rest } = p;
+    return {
+      ...rest,
+      ...(withPassword ? { password } : {}),
+      hasPassword: password !== "",
+      overlayPath: `/overlay/${p.slug}`,
+      slotStatus: this.hub.legend(p.slug),
+    };
+  }
+}

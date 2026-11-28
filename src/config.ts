@@ -5,8 +5,8 @@ export interface Config {
   logLevel: LogLevel;
   /** Print each feed event to stdout. */
   logEvents: boolean;
-  /** Until milestone 3: path to a JSON file with one profile or an array of profiles. */
-  devProfile: string;
+  /** SQLite file; created with its directory if missing. */
+  dbPath: string;
 }
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
@@ -18,6 +18,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     port,
     logLevel,
     logEvents: !["0", "false", "no"].includes((env.LOG_EVENTS ?? "1").toLowerCase()),
-    devProfile: env.DEV_PROFILE ?? "profile.dev.json",
+    dbPath: env.DB_PATH ?? "data/ap-feed.db",
   };
 }

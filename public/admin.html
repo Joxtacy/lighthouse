@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AP Feed</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/admin.css">
+</head>
+<body>
+<header>
+  <h1>AP Feed</h1>
+  <button type="button" id="new-btn" class="primary">New profile</button>
+</header>
+<main>
+  <p id="load-error" class="error" hidden></p>
+  <p id="empty" class="muted" hidden>No profiles yet. Create one to get an overlay URL.</p>
+  <ul id="profiles"></ul>
+</main>
+
+<dialog id="edit-dialog" aria-labelledby="edit-title">
+  <form id="edit-form" method="dialog" novalidate>
+    <h2 id="edit-title">New profile</h2>
+    <label for="f-name">Name</label>
+    <input id="f-name" name="name" maxlength="80" placeholder="Thursday sync" required>
+    <label for="f-slug">Slug</label>
+    <input id="f-slug" name="slug" maxlength="64" pattern="[a-z0-9]([a-z0-9-]*[a-z0-9])?" placeholder="thursday-sync" required>
+    <div class="hint">Used in the overlay URL. Lowercase letters, digits and dashes. Can't be changed later.</div>
+    <label for="f-server">Server</label>
+    <input id="f-server" name="server" placeholder="archipelago.gg:38281" required>
+    <label for="f-slots">Slot names</label>
+    <input id="f-slots" name="slots" placeholder="Jox_Peggle, Jox_Refunct" required>
+    <div class="hint">Separate several slots with commas.</div>
+    <label for="f-password">Password</label>
+    <input id="f-password" name="password" type="password" autocomplete="off" placeholder="Leave empty if none">
+    <div class="row">
+      <div>
+        <label for="f-mode">Show</label>
+        <select id="f-mode" name="mode">
+          <option value="all">Whole feed</option>
+          <option value="mine">Only my slots</option>
+        </select>
+      </div>
+      <div>
+        <label for="f-font">Text size (px)</label>
+        <input id="f-font" name="fontSize" type="number" min="10" max="40" value="18">
+      </div>
+      <div>
+        <label for="f-max">Entries shown</label>
+        <input id="f-max" name="maxEntries" type="number" min="5" max="200" value="30">
+      </div>
+    </div>
+    <label class="check"><input id="f-enabled" name="enabled" type="checkbox" checked> Connected (enabled)</label>
+    <p id="edit-error" class="error" role="alert" hidden></p>
+    <div class="actions">
+      <button type="submit" class="primary">Save</button>
+      <button type="button" id="cancel-btn">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="preview-dialog" aria-labelledby="preview-title">
+  <div class="preview-head">
+    <h2 id="preview-title">Preview</h2>
+    <button type="button" id="preview-close">Close</button>
+  </div>
+  <div class="preview-frame"><iframe id="preview-iframe" title="Overlay preview" width="480" height="810"></iframe></div>
+</dialog>
+
+<script src="/static/admin.js"></script>
+</body>
+</html>

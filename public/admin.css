@@ -1,0 +1,84 @@
+/* Same palette as the overlay and the prototype's setup form. */
+:root {
+  color-scheme: dark;
+  --ocean-solid: #0e1b2c;
+  --panel: #132539;
+  --border: #2c4a5e;
+  --sand: #e2cd96;
+  --teal: #7fc1c6;
+  --text: #c9d6d8;
+  --muted: #8fa3ad;
+  --danger: #e58a8a;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--ocean-solid); color: var(--text);
+  font: 16px/1.45 "Atkinson Hyperlegible", system-ui, sans-serif;
+}
+header {
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+  max-width: 56rem; margin: 0 auto; padding: 1.5rem 1rem .5rem;
+}
+h1 { margin: 0; font-size: 1.4rem; color: var(--sand); }
+h2 { margin: 0 0 .75rem; font-size: 1.15rem; color: var(--sand); }
+main { max-width: 56rem; margin: 0 auto; padding: .5rem 1rem 3rem; }
+.muted { color: var(--muted); }
+.error { color: var(--danger); margin: .75rem 0 0; }
+
+button {
+  font: inherit; cursor: pointer; padding: .4rem .8rem; border-radius: 4px;
+  background: transparent; color: var(--sand); border: 1px solid rgba(226, 205, 150, .5);
+}
+button:hover { background: rgba(226, 205, 150, .08); }
+button.primary { background: var(--sand); color: var(--ocean-solid); border-color: var(--sand); font-weight: 700; }
+button.primary:hover { background: #ecdcad; }
+button.danger { color: var(--danger); border-color: rgba(229, 138, 138, .5); }
+button[aria-pressed="true"] { background: rgba(127, 193, 198, .18); border-color: var(--teal); color: var(--teal); }
+:is(button, input, select, a):focus-visible { outline: 2px solid var(--sand); outline-offset: 2px; }
+a { color: var(--teal); }
+
+#profiles { list-style: none; margin: 0; padding: 0; display: grid; gap: .9rem; }
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 1rem; }
+.card.disabled { opacity: .75; }
+.card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; }
+.card-head h2 { margin: 0; }
+.badge { font-size: .8rem; padding: .05rem .45rem; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+.badge.on { color: var(--teal); border-color: var(--teal); }
+.meta { color: var(--muted); font-size: .9rem; margin: .25rem 0 .6rem; overflow-wrap: anywhere; }
+.slots { display: flex; flex-wrap: wrap; gap: .4rem 1.1rem; margin: 0 0 .8rem; padding: 0; list-style: none; }
+.slot { display: inline-flex; align-items: center; gap: .45rem; }
+.slot .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c); opacity: .35; flex: none; }
+.slot.online .dot { opacity: 1; box-shadow: 0 0 6px var(--c); }
+.slot .state { color: var(--muted); font-size: .85rem; }
+.slot.refused .state { color: var(--danger); }
+.card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.url { display: flex; gap: .5rem; margin: 0 0 .8rem; }
+.url input { flex: 1; min-width: 0; }
+
+input, select {
+  width: 100%; padding: .5rem .6rem; font: inherit;
+  background: #0f2133; color: var(--text); border: 1px solid var(--border); border-radius: 4px;
+}
+input[readonly] { color: var(--muted); }
+
+dialog {
+  background: var(--ocean-solid); color: var(--text); border: 1px solid rgba(226, 205, 150, .35);
+  border-radius: 6px; padding: 1.5rem; width: min(34rem, calc(100vw - 2rem));
+}
+dialog::backdrop { background: rgba(5, 10, 18, .7); }
+#edit-form label { display: block; margin: .8rem 0 .25rem; }
+#edit-form label.check { display: flex; align-items: center; gap: .5rem; margin-top: 1rem; }
+#edit-form label.check input { width: auto; }
+.hint { font-size: .85rem; color: var(--muted); margin-top: .25rem; }
+.row { display: flex; flex-wrap: wrap; gap: .75rem; }
+.row > div { flex: 1 1 8rem; }
+.actions { display: flex; gap: .5rem; margin-top: 1.25rem; }
+
+#preview-dialog { width: auto; max-width: calc(100vw - 2rem); padding: 1rem; }
+.preview-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: .75rem; }
+.preview-head h2 { margin: 0; }
+.preview-frame {
+  width: 480px; height: 810px; max-height: calc(100vh - 8rem); overflow: auto; max-width: 100%;
+  background: radial-gradient(circle at 30% 20%, #2b4256, #13202d 70%);
+}
+.preview-frame iframe { display: block; border: 0; background: transparent; }

@@ -1,12 +1,16 @@
+import type { Database } from "bun:sqlite";
 import { loadConfig } from "./config.ts";
+import { openDatabase } from "./db.ts";
 import { formatEvent } from "./feed/format.ts";
 import { FeedHub } from "./feed/hub.ts";
 import { startHttp } from "./http/server.ts";
 import { createLogger, setLogLevel, type Logger } from "./log.ts";
-import { parseProfile, StaticProfiles, type Profile } from "./profile.ts";
+import { ProfileService } from "./profiles/service.ts";
+import { ProfileStore } from "./profiles/store.ts";
 import { SessionManager, type ManagerOptions } from "./session/manager.ts";
 
 export interface ServiceOptions extends Partial<ManagerOptions> {
+  db: Database;
   port: number;
   log?: Logger;
   logEvents?: boolean;
@@ -15,24 +19,27 @@ export interface ServiceOptions extends Partial<ManagerOptions> {
 export interface Service {
   manager: SessionManager;
   hub: FeedHub;
+  profiles: ProfileService;
   url: string;
   stop(): void;
 }
 
-export function startService(profiles: Profile[], opts: ServiceOptions): Service {
+export function startService(opts: ServiceOptions): Service {
   const log = opts.log ?? createLogger();
-  const store = new StaticProfiles(profiles);
+  const store = new ProfileStore(opts.db);
   const manager = new SessionManager({ ...opts, log });
   const hub = new FeedHub(manager, store);
+  const profiles = new ProfileService(store, manager, hub, log);
   if (opts.logEvents ?? true) {
     const colour = process.stdout.isTTY ?? false;
     hub.on("event", ({ slug, event }) => console.log(formatEvent(slug, event, colour)));
   }
-  const http = startHttp({ port: opts.port, hub, profiles: store, log });
-  for (const p of store.list()) manager.apply(p);
+  const http = startHttp({ port: opts.port, hub, profiles: store, service: profiles, log });
+  profiles.startAll();
   return {
     manager,
     hub,
+    profiles,
     url: `http://localhost:${http.port}`,
     stop() {
       manager.stopAll();
@@ -41,18 +48,12 @@ export function startService(profiles: Profile[], opts: ServiceOptions): Service
   };
 }
 
-export async function loadProfiles(path: string): Promise<Profile[]> {
-  const file = Bun.file(path);
-  if (!(await file.exists())) throw new Error(`profile file not found: ${path} (set DEV_PROFILE)`);
-  const json: unknown = await file.json();
-  return (Array.isArray(json) ? json : [json]).map(parseProfile);
-}
-
-export function stopOnSignals(service: Pick<Service, "stop">, log: Logger) {
+export function stopOnSignals(service: Pick<Service, "stop">, log: Logger, db?: Database) {
   for (const sig of ["SIGINT", "SIGTERM"] as const) {
     process.on(sig, () => {
       log.info(`received ${sig}, shutting down`);
       service.stop();
+      db?.close();
       process.exit(0);
     });
   }
@@ -63,10 +64,11 @@ if (import.meta.main) {
   setLogLevel(config.logLevel);
   const log = createLogger();
   try {
-    const profiles = await loadProfiles(config.devProfile);
-    const service = startService(profiles, { port: config.port, log, logEvents: config.logEvents });
-    for (const p of profiles) log.info(`overlay: ${service.url}/overlay/${p.slug}`);
-    stopOnSignals(service, log);
+    const db = openDatabase(config.dbPath);
+    log.info("database ready", { path: config.dbPath });
+    const service = startService({ db, port: config.port, log, logEvents: config.logEvents });
+    log.info(`admin: ${service.url}/`);
+    stopOnSignals(service, log, db);
   } catch (err) {
     log.error(err instanceof Error ? err.message : String(err));
     process.exit(1);

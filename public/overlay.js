@@ -106,26 +106,32 @@
     }
   }
 
-  const es = new EventSource(`/api/profiles/${encodeURIComponent(slug)}/stream`);
-  es.addEventListener("snapshot", (e) => {
-    const snap = JSON.parse(e.data);
-    applyConfig(snap.config);
-    slots = snap.slots;
-    history = snap.events.slice(-HISTORY);
-    for (const s of slots) if (s.state === "refused") history.push(refusedNotice(s));
-    drawLegend();
-    redraw();
-  });
-  es.addEventListener("event", (e) => add(JSON.parse(e.data)));
-  es.addEventListener("config", (e) => {
-    applyConfig(JSON.parse(e.data));
-    drawLegend();
-    redraw();
-  });
-  es.addEventListener("status", (e) => applyStatus(JSON.parse(e.data).slots));
-  // Service unreachable: dim the dots until the stream reconnects and a new snapshot arrives.
-  es.addEventListener("error", () => {
-    slots = slots.map((s) => ({ ...s, state: "offline" }));
-    drawLegend();
-  });
+  // EventSource retries network errors by itself, but gives up for good on an HTTP error (e.g. 404 after the
+  // profile was deleted, or a proxy 502). Then start over after a while, so an OBS source never needs a refresh.
+  function connect() {
+    const es = new EventSource(`/api/profiles/${encodeURIComponent(slug)}/stream`);
+    es.addEventListener("snapshot", (e) => {
+      const snap = JSON.parse(e.data);
+      applyConfig(snap.config);
+      slots = snap.slots;
+      history = snap.events.slice(-HISTORY);
+      for (const s of slots) if (s.state === "refused") history.push(refusedNotice(s));
+      drawLegend();
+      redraw();
+    });
+    es.addEventListener("event", (e) => add(JSON.parse(e.data)));
+    es.addEventListener("config", (e) => {
+      applyConfig(JSON.parse(e.data));
+      drawLegend();
+      redraw();
+    });
+    es.addEventListener("status", (e) => applyStatus(JSON.parse(e.data).slots));
+    es.addEventListener("error", () => {
+      // Service unreachable: dim the dots until a new snapshot arrives.
+      slots = slots.map((s) => ({ ...s, state: "offline" }));
+      drawLegend();
+      if (es.readyState === EventSource.CLOSED) setTimeout(connect, 10000);
+    });
+  }
+  connect();
 })();

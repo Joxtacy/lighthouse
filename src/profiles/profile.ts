@@ -1,0 +1,85 @@
+export type Mode = "all" | "mine";
+export const MODES: readonly Mode[] = ["all", "mine"];
+
+/** A named configuration (one row of `profiles`). */
+export interface Profile {
+  slug: string; // used in URLs; immutable after creation
+  name: string;
+  server: string; // host:port or full ws(s):// URL
+  password: string;
+  slots: string[];
+  mode: Mode;
+  fontSize: number;
+  maxEntries: number;
+  enabled: boolean;
+}
+
+export const PROFILE_DEFAULTS = { password: "", mode: "all", fontSize: 18, maxEntries: 30, enabled: true } as const;
+export const MAX_SLOTS = 16;
+
+/** Invalid input; the message is safe to show to the admin UI. */
+export class ValidationError extends Error {}
+
+/** Validates untrusted input (API body) into a Profile. Throws ValidationError. */
+export function parseProfile(input: unknown): Profile {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) throw new ValidationError("profile must be an object");
+  const o = input as Record<string, unknown>;
+
+  const text = (k: string, { required = false, max = 200 } = {}) => {
+    const v = o[k];
+    if (v === undefined || v === null) {
+      if (required) throw new ValidationError(`${k} is required`);
+      return undefined;
+    }
+    if (typeof v !== "string") throw new ValidationError(`${k} must be a string`);
+    const t = v.trim();
+    if (required && !t) throw new ValidationError(`${k} is required`);
+    if (t.length > max) throw new ValidationError(`${k} must be at most ${max} characters`);
+    return t;
+  };
+
+  const slug = text("slug", { required: true, max: 64 })!;
+  if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(slug)) {
+    throw new ValidationError("slug may contain only a-z, 0-9 and '-', and must start and end with a letter or digit");
+  }
+
+  const rawSlots = typeof o.slots === "string" ? o.slots.split(",") : o.slots;
+  if (!Array.isArray(rawSlots) || rawSlots.some((s) => typeof s !== "string")) {
+    throw new ValidationError("slots must be a list of names or a comma-separated string");
+  }
+  const slots = [...new Set((rawSlots as string[]).map((s) => s.trim()).filter(Boolean))];
+  if (!slots.length) throw new ValidationError("slots must name at least one slot");
+  if (slots.length > MAX_SLOTS) throw new ValidationError(`at most ${MAX_SLOTS} slots`);
+  // Archipelago slot names are at most 16 characters; allow some slack.
+  if (slots.some((s) => s.length > 64)) throw new ValidationError("slot names must be at most 64 characters");
+
+  const mode = o.mode ?? PROFILE_DEFAULTS.mode;
+  if (mode !== "all" && mode !== "mine") throw new ValidationError('mode must be "all" or "mine"');
+
+  const int = (k: string, def: number, min: number, max: number) => {
+    const v = o[k] ?? def;
+    if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) {
+      throw new ValidationError(`${k} must be a whole number from ${min} to ${max}`);
+    }
+    return v;
+  };
+
+  const password = o.password ?? PROFILE_DEFAULTS.password;
+  if (typeof password !== "string") throw new ValidationError("password must be a string");
+  if (password.length > 200) throw new ValidationError("password must be at most 200 characters");
+
+  const enabled = o.enabled ?? PROFILE_DEFAULTS.enabled;
+  if (typeof enabled !== "boolean") throw new ValidationError("enabled must be true or false");
+
+  return {
+    slug,
+    name: text("name", { max: 80 }) || slug,
+    server: text("server", { required: true })!,
+    password, // not trimmed: passwords may contain spaces
+    slots,
+    mode,
+    fontSize: int("fontSize", PROFILE_DEFAULTS.fontSize, 10, 40),
+    maxEntries: int("maxEntries", PROFILE_DEFAULTS.maxEntries, 5, 200),
+    enabled,
+  };
+}

@@ -4,9 +4,9 @@
 //   bun run dev:fake    PORT=8080 for the service, FAKE_PORT=38290 for the fake server;
 //                       an event every 1.8 s, all connections dropped every 40 s
 import { loadConfig } from "../src/config.ts";
+import { openDatabase } from "../src/db.ts";
 import { createLogger, setLogLevel } from "../src/log.ts";
 import { startService, stopOnSignals } from "../src/main.ts";
-import { parseProfile } from "../src/profile.ts";
 import { startFakeServer } from "../test/fake-ap-server.ts";
 import { fixture } from "../test/fixtures/load.ts";
 import { GAMES, SLOTS } from "../test/fixtures/world.ts";
@@ -26,10 +26,15 @@ const packets = await Promise.all(SCRIPT.map(fixture));
 const fake = startFakeServer({ port, slots: SLOTS, games: GAMES });
 log.info(`fake Archipelago server on ws://localhost:${fake.port}`);
 
-const service = startService(
-  [parseProfile({ slug: "fake", name: "Fake multiworld", server: `localhost:${fake.port}`, slots: ["Jox_Peggle", "Jox_Refunct"] })],
-  { log, port: config.port, logEvents: config.logEvents },
-);
+// In-memory database unless DB_PATH is set explicitly, so dev runs don't touch real profiles.
+const db = openDatabase(process.env.DB_PATH ?? ":memory:");
+const service = startService({ db, log, port: config.port, logEvents: config.logEvents });
+try {
+  service.profiles.create({ slug: "fake", name: "Fake multiworld", server: `localhost:${fake.port}`, slots: ["Jox_Peggle", "Jox_Refunct"] });
+} catch {
+  // already exists in a persistent DB_PATH
+}
+log.info(`admin: ${service.url}/`);
 log.info(`overlay: ${service.url}/overlay/fake`);
 
 let i = 0;

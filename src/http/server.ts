@@ -1,6 +1,8 @@
 import { join } from "node:path";
 import type { FeedHub, ProfileSource } from "../feed/hub.ts";
 import type { Logger } from "../log.ts";
+import type { ProfileService } from "../profiles/service.ts";
+import { profileRoutes } from "./api.ts";
 import { sseResponse } from "./sse.ts";
 
 const PUBLIC_DIR = join(import.meta.dir, "../../public");
@@ -9,6 +11,8 @@ const PUBLIC_DIR = join(import.meta.dir, "../../public");
 const STATIC: Record<string, string> = {
   "/static/overlay.css": "overlay.css",
   "/static/overlay.js": "overlay.js",
+  "/static/admin.css": "admin.css",
+  "/static/admin.js": "admin.js",
 };
 
 const NO_CACHE = { "Cache-Control": "no-cache" };
@@ -23,18 +27,21 @@ export interface HttpDeps {
   port: number;
   hub: FeedHub;
   profiles: ProfileSource;
+  service: ProfileService;
   log: Logger;
 }
 
-export function startHttp({ port, hub, profiles, log }: HttpDeps) {
+export function startHttp({ port, hub, profiles, service, log }: HttpDeps) {
   const server = Bun.serve({
     port,
     routes: {
+      "/": () => file("admin.html"),
       "/healthz": () => Response.json({ ok: true }),
       "/overlay/:slug": (req) => (profiles.get(req.params.slug) ? file("overlay.html") : notFound()),
       "/api/profiles/:slug/stream": (req, srv) =>
         profiles.get(req.params.slug) ? sseResponse(req, srv, hub, req.params.slug) : notFound(),
       ...Object.fromEntries(Object.entries(STATIC).map(([path, name]) => [path, () => file(name)])),
+      ...profileRoutes(service, log),
     },
     fetch: notFound,
     error(err) {
