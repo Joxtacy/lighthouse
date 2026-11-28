@@ -14,6 +14,7 @@ export interface ServiceOptions extends Partial<ManagerOptions> {
   port: number;
   log?: Logger;
   logEvents?: boolean;
+  adminToken?: string;
 }
 
 export interface Service {
@@ -34,7 +35,8 @@ export function startService(opts: ServiceOptions): Service {
     const colour = process.stdout.isTTY ?? false;
     hub.on("event", ({ slug, event }) => console.log(formatEvent(slug, event, colour)));
   }
-  const http = startHttp({ port: opts.port, hub, profiles: store, service: profiles, log });
+  const http = startHttp({ port: opts.port, hub, profiles: store, service: profiles, log, adminToken: opts.adminToken });
+  log.info(opts.adminToken ? "admin token required for changes" : "no ADMIN_TOKEN set: anyone on the network can change profiles");
   profiles.startAll();
   return {
     manager,
@@ -66,7 +68,7 @@ if (import.meta.main) {
   try {
     const db = openDatabase(config.dbPath);
     log.info("database ready", { path: config.dbPath });
-    const service = startService({ db, port: config.port, log, logEvents: config.logEvents });
+    const service = startService({ db, port: config.port, log, logEvents: config.logEvents, adminToken: config.adminToken });
     log.info(`admin: ${service.url}/`);
     stopOnSignals(service, log, db);
   } catch (err) {

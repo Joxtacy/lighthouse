@@ -29,12 +29,38 @@
     return el;
   }
 
-  async function api(method, path, body) {
-    const res = await fetch(path, {
-      method,
-      headers: body ? { "Content-Type": "application/json" } : {},
-      body: body ? JSON.stringify(body) : undefined,
-    });
+  // ---------- API with optional admin token ----------
+
+  const TOKEN_KEY = "ap-feed-admin-token";
+  const storage = {
+    get() {
+      try {
+        return localStorage.getItem(TOKEN_KEY) || "";
+      } catch {
+        return "";
+      }
+    },
+    set(v) {
+      try {
+        if (v) localStorage.setItem(TOKEN_KEY, v);
+        else localStorage.removeItem(TOKEN_KEY);
+      } catch {}
+    },
+  };
+  let token = storage.get();
+
+  /** Calls the API; on 401 asks for the admin token (ADMIN_TOKEN) once and retries. */
+  async function api(method, path, body, retried = false) {
+    const headers = body ? { "Content-Type": "application/json" } : {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+    if (res.status === 401 && !retried) {
+      const entered = prompt(token ? "The admin token was rejected. Enter the admin token:" : "This service needs its admin token (ADMIN_TOKEN):");
+      if (entered === null) throw new Error("admin token required");
+      token = entered.trim();
+      storage.set(token);
+      return api(method, path, body, true);
+    }
     if (res.status === 204) return null;
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `request failed (${res.status})`);
@@ -66,7 +92,9 @@
   function renderCard(p) {
     const slotsEl = h("ul", { class: "slots", "aria-label": "Slots" }, ...renderSlots(p));
     const urlInput = h("input", { readonly: true, value: overlayUrl(p), "aria-label": `Overlay URL for ${p.name}` });
-    const copyBtn = h("button", { type: "button", onclick: () => copy(urlInput, copyBtn) }, "Copy overlay URL");
+    const copyBtn = h("button", { type: "button", "data-action": "copy", onclick: () => copy(urlInput, copyBtn) }, "Copy overlay URL");
+    const modeBtn = (mode, label) =>
+      h("button", { type: "button", "data-action": `mode-${mode}`, "aria-pressed": String(p.mode === mode), onclick: () => setMode(p, mode) }, label);
     const el = h("li", { class: "card" + (p.enabled ? "" : " disabled") },
       h("div", { class: "card-head" },
         h("h2", {}, p.name),
@@ -74,14 +102,14 @@
         h("span", { class: "badge" + (p.enabled ? " on" : "") }, p.enabled ? "enabled" : "disabled"),
       ),
       h("p", { class: "meta" },
-        `${p.server} · ${p.mode === "all" ? "whole feed" : "only my slots"} · ${p.fontSize}px · ${p.maxEntries} entries` +
-          (p.hasPassword ? " · password set" : "")),
+        `${p.server} · ${p.fontSize}px · ${p.maxEntries} entries` + (p.hasPassword ? " · password set" : "")),
       slotsEl,
+      h("div", { class: "mode", role: "group", "aria-label": "Show" }, modeBtn("all", "Whole feed"), modeBtn("mine", "Only my slots")),
       h("div", { class: "url" }, urlInput, copyBtn),
       h("div", { class: "card-actions" },
-        h("button", { type: "button", onclick: () => toggleEnabled(p) }, p.enabled ? "Disable" : "Enable"),
-        h("button", { type: "button", onclick: () => openEdit(p.slug) }, "Edit"),
-        h("button", { type: "button", onclick: () => openPreview(p) }, "Preview"),
+        h("button", { type: "button", "data-action": "enabled", onclick: () => toggleEnabled(p) }, p.enabled ? "Disable" : "Enable"),
+        h("button", { type: "button", "data-action": "edit", onclick: () => openEdit(p.slug) }, "Edit"),
+        h("button", { type: "button", "data-action": "preview", onclick: () => openPreview(p) }, "Preview"),
         h("a", { href: p.overlayPath, target: "_blank", rel: "noopener" }, "Open overlay"),
         h("button", { type: "button", class: "danger", onclick: () => remove(p) }, "Delete"),
       ),
@@ -99,8 +127,13 @@
       const key = JSON.stringify(settings);
       let card = cards.get(p.slug);
       if (!card || card.key !== key) {
+        // Keep keyboard focus on the same control when a card is rebuilt.
+        const focused = card && card.el.contains(document.activeElement) ? document.activeElement.dataset.action : null;
+        const old = card;
         card = { ...renderCard(p), key };
         cards.set(p.slug, card);
+        if (old) old.el.replaceWith(card.el);
+        if (focused) card.el.querySelector(`[data-action="${focused}"]`)?.focus();
       } else {
         card.slotsEl.replaceChildren(...renderSlots(p));
       }
@@ -134,6 +167,15 @@
     const label = btn.textContent;
     btn.textContent = "Copied";
     setTimeout(() => (btn.textContent = label), 1500);
+  }
+
+  async function setMode(p, mode) {
+    try {
+      await api("POST", `/api/profiles/${encodeURIComponent(p.slug)}/mode/${mode}`);
+    } catch (err) {
+      alert(err.message);
+    }
+    refresh();
   }
 
   async function toggleEnabled(p) {

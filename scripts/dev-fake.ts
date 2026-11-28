@@ -28,7 +28,7 @@ log.info(`fake Archipelago server on ws://localhost:${fake.port}`);
 
 // In-memory database unless DB_PATH is set explicitly, so dev runs don't touch real profiles.
 const db = openDatabase(process.env.DB_PATH ?? ":memory:");
-const service = startService({ db, log, port: config.port, logEvents: config.logEvents });
+const service = startService({ db, log, port: config.port, logEvents: config.logEvents, adminToken: config.adminToken });
 try {
   service.profiles.create({ slug: "fake", name: "Fake multiworld", server: `localhost:${fake.port}`, slots: ["Jox_Peggle", "Jox_Refunct"] });
 } catch {

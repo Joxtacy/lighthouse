@@ -37,9 +37,10 @@ export interface HttpDeps {
   profiles: ProfileSource;
   service: ProfileService;
   log: Logger;
+  adminToken?: string;
 }
 
-export function startHttp({ port, hub, profiles, service, log }: HttpDeps) {
+export function startHttp({ port, hub, profiles, service, log, adminToken }: HttpDeps) {
   const server = Bun.serve({
     port,
     routes: {
@@ -49,7 +50,7 @@ export function startHttp({ port, hub, profiles, service, log }: HttpDeps) {
       "/api/profiles/:slug/stream": (req, srv) =>
         profiles.get(req.params.slug) ? sseResponse(req, srv, hub, req.params.slug) : notFound(),
       ...Object.fromEntries(Object.entries(STATIC).map(([path, name]) => [path, () => file(name)])),
-      ...profileRoutes(service, log),
+      ...profileRoutes(service, log, { adminToken }),
     },
     fetch: notFound,
     error(err) {

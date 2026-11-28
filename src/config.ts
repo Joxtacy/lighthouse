@@ -7,6 +7,8 @@ export interface Config {
   logEvents: boolean;
   /** SQLite file; created with its directory if missing. */
   dbPath: string;
+  /** When set, changes (and reading a profile's password) require `Authorization: Bearer <token>`. */
+  adminToken: string | undefined;
 }
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
@@ -19,5 +21,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     logLevel,
     logEvents: !["0", "false", "no"].includes((env.LOG_EVENTS ?? "1").toLowerCase()),
     dbPath: env.DB_PATH ?? "data/ap-feed.db",
+    adminToken: env.ADMIN_TOKEN?.trim() || undefined,
   };
 }

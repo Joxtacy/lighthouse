@@ -1,7 +1,7 @@
 import { overlayConfig, type FeedHub, type LegendSlot } from "../feed/hub.ts";
 import type { Logger } from "../log.ts";
 import type { SessionManager } from "../session/manager.ts";
-import { parseProfile, ValidationError, type Profile } from "./profile.ts";
+import { parseProfile, ValidationError, type Mode, type Profile } from "./profile.ts";
 import type { ProfileStore, StoredProfile } from "./store.ts";
 
 export class NotFoundError extends Error {}
@@ -64,6 +64,13 @@ export class ProfileService {
   setEnabled(slug: string, enabled: boolean): AdminProfile {
     const current = this.require(slug);
     return this.save(current, { ...current, enabled });
+  }
+
+  /** "toggle" switches between "all" and "mine". The new mode reaches open overlays immediately. */
+  setMode(slug: string, mode: Mode | "toggle"): AdminProfile {
+    const current = this.require(slug);
+    const next: Mode = mode === "toggle" ? (current.mode === "all" ? "mine" : "all") : mode;
+    return this.save(current, { ...current, mode: next });
   }
 
   delete(slug: string) {

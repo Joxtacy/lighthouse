@@ -1,12 +1,15 @@
-import { ValidationError } from "../profiles/profile.ts";
+import { createHash, timingSafeEqual } from "node:crypto";
+import type { Logger } from "../log.ts";
+import { MODES, ValidationError, type Mode } from "../profiles/profile.ts";
 import { NotFoundError, type ProfileService } from "../profiles/service.ts";
 import { SlugTakenError } from "../profiles/store.ts";
-import type { Logger } from "../log.ts";
 
 type Handler = (req: Bun.BunRequest<string>) => Response | Promise<Response>;
 
 const json = (data: unknown, status = 200) => Response.json(data, { status });
 const error = (status: number, message: string) => json({ error: message }, status);
+
+class UnauthorizedError extends Error {}
 
 async function body(req: Request): Promise<unknown> {
   try {
@@ -16,12 +19,32 @@ async function body(req: Request): Promise<unknown> {
   }
 }
 
-/** Maps domain errors to HTTP statuses; messages of these errors are safe to return. */
-function handle(log: Logger, fn: Handler): Handler {
-  return async (req) => {
+const digest = (s: string) => createHash("sha256").update(s).digest();
+
+/** `Authorization: Bearer <token>` check; compares digests so timing doesn't reveal the token. */
+export function bearerMatches(req: Request, token: string): boolean {
+  const m = /^Bearer\s+(.+)$/i.exec(req.headers.get("authorization") ?? "");
+  return m !== null && timingSafeEqual(digest(m[1]!.trim()), digest(token));
+}
+
+export interface ApiOptions {
+  adminToken?: string;
+}
+
+/** Profile and control routes for Bun.serve. */
+export function profileRoutes(profiles: ProfileService, log: Logger, opts: ApiOptions = {}) {
+  /**
+   * Wraps a handler: optional auth, and mapping of domain errors to HTTP statuses
+   * (their messages are safe to return).
+   */
+  const h = (fn: Handler, { auth = false } = {}): Handler => async (req) => {
     try {
+      if (auth && opts.adminToken && !bearerMatches(req, opts.adminToken)) throw new UnauthorizedError();
       return await fn(req);
     } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        return Response.json({ error: "admin token required" }, { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
+      }
       if (err instanceof ValidationError) return error(400, err.message);
       if (err instanceof NotFoundError) return error(404, err.message);
       if (err instanceof SlugTakenError) return error(409, err.message);
@@ -29,27 +52,32 @@ function handle(log: Logger, fn: Handler): Handler {
       return error(500, "internal error");
     }
   };
-}
+  const param = (req: Bun.BunRequest<string>, name: string) => (req.params as Record<string, string>)[name]!;
+  const authed = { auth: true };
 
-/** Profile CRUD routes for Bun.serve. */
-export function profileRoutes(profiles: ProfileService, log: Logger) {
-  const h = (fn: Handler) => handle(log, fn);
-  const slug = (req: Bun.BunRequest<string>) => (req.params as Record<string, string>).slug!;
   return {
     "/api/profiles": {
       GET: h(() => json(profiles.list())),
-      POST: h(async (req) => json(profiles.create(await body(req)), 201)),
+      POST: h(async (req) => json(profiles.create(await body(req)), 201), authed),
     },
     "/api/profiles/:slug": {
-      // The admin edit view needs the password; the list never includes it.
-      GET: h((req) => json(profiles.get(slug(req), true))),
-      PUT: h(async (req) => json(profiles.update(slug(req), await body(req)))),
+      // The edit view's GET returns the password, so it is protected like the changes.
+      GET: h((req) => json(profiles.get(param(req, "slug"), true)), authed),
+      PUT: h(async (req) => json(profiles.update(param(req, "slug"), await body(req))), authed),
       DELETE: h((req) => {
-        profiles.delete(slug(req));
+        profiles.delete(param(req, "slug"));
         return new Response(null, { status: 204 });
-      }),
+      }, authed),
     },
-    "/api/profiles/:slug/enable": { POST: h((req) => json(profiles.setEnabled(slug(req), true))) },
-    "/api/profiles/:slug/disable": { POST: h((req) => json(profiles.setEnabled(slug(req), false))) },
+    "/api/profiles/:slug/enable": { POST: h((req) => json(profiles.setEnabled(param(req, "slug"), true)), authed) },
+    "/api/profiles/:slug/disable": { POST: h((req) => json(profiles.setEnabled(param(req, "slug"), false)), authed) },
+    // For the Stream Deck: curl -fsS -X POST http://host:8080/api/profiles/<slug>/mode/toggle
+    "/api/profiles/:slug/mode/:mode": {
+      POST: h((req) => {
+        const mode = param(req, "mode");
+        if (mode !== "toggle" && !MODES.includes(mode as Mode)) throw new ValidationError('mode must be "all", "mine" or "toggle"');
+        return json(profiles.setMode(param(req, "slug"), mode as Mode | "toggle"));
+      }, authed),
+    },
   };
 }
