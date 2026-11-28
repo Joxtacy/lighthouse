@@ -56,3 +56,21 @@ export function parseProfile(input: unknown): Profile {
     enabled: o.enabled === undefined ? PROFILE_DEFAULTS.enabled : o.enabled === true,
   };
 }
+
+/** Profiles held in memory (from DEV_PROFILE). Replaced by the SQLite store in milestone 3. */
+export class StaticProfiles {
+  private readonly bySlug: Map<string, Profile>;
+
+  constructor(profiles: Profile[]) {
+    this.bySlug = new Map(profiles.map((p) => [p.slug, p]));
+    if (this.bySlug.size !== profiles.length) throw new Error("profile slugs must be unique");
+  }
+
+  get(slug: string): Profile | undefined {
+    return this.bySlug.get(slug);
+  }
+
+  list(): Profile[] {
+    return [...this.bySlug.values()];
+  }
+}

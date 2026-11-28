@@ -9,7 +9,7 @@ import {
 } from "../ap/slot-connection.ts";
 import { Emitter } from "../emitter.ts";
 import { Deduper, dedupeKey } from "../feed/dedupe.ts";
-import { normalise, SHOWN_TYPES, type NormalisedEvent } from "../feed/normalise.ts";
+import { normalise, SHOWN_TYPES, type TimedEvent } from "../feed/normalise.ts";
 import type { Logger } from "../log.ts";
 import type { Profile } from "../profile.ts";
 import { Room } from "./room.ts";
@@ -30,7 +30,7 @@ export interface SessionDeps {
   dedupeWindowMs?: number;
 }
 
-type SessionEvents = { event: NormalisedEvent; status: SlotStatus[] };
+type SessionEvents = { event: TimedEvent; status: SlotStatus[] };
 
 /**
  * Everything for one enabled profile: one connection per slot, the shared Room (slot info and
@@ -42,7 +42,6 @@ export class ProfileSession extends Emitter<SessionEvents> implements SlotConnec
   private readonly deduper: Deduper;
   private readonly now: () => number;
   private inflight: Promise<void> | null = null; // one GetDataPackage at a time per session
-  private nextId = 1; // replaced by SQLite row ids in milestone 5
 
   constructor(
     readonly profile: Profile,
@@ -107,7 +106,7 @@ export class ProfileSession extends Emitter<SessionEvents> implements SlotConnec
     if (!this.deduper.accept(conn.id, dedupeKey(pkt))) return;
     const body = normalise(pkt, this.room);
     if (!body) return;
-    this.emit("event", { id: this.nextId++, ts: this.now(), ...body });
+    this.emit("event", { ts: this.now(), ...body });
   }
 
   status(conn: SlotConnection, state: SlotState) {

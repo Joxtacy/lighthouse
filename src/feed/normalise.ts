@@ -18,6 +18,9 @@ export interface NormalisedEvent {
 
 export type EventBody = Omit<NormalisedEvent, "id" | "ts">;
 
+/** A normalised event before the feed hub assigns its id. */
+export type TimedEvent = Omit<NormalisedEvent, "id">;
+
 export const SHOWN_TYPES: ReadonlySet<string> = new Set([
   "ItemSend", "ItemCheat", "Hint", "Goal", "Release", "Collect", "Chat", "ServerChat", "Countdown",
 ]);

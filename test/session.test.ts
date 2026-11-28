@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { NameCache } from "../src/ap/names.ts";
 import type { ConnectionTiming } from "../src/ap/slot-connection.ts";
-import type { NormalisedEvent } from "../src/feed/normalise.ts";
+import type { TimedEvent } from "../src/feed/normalise.ts";
 import { createLogger, setLogLevel } from "../src/log.ts";
 import { parseProfile } from "../src/profile.ts";
 import { ProfileSession, type SlotStatus } from "../src/session/profile-session.ts";
@@ -42,7 +42,7 @@ function fake(password?: string): FakeServer {
 function session(server: FakeServer, slots: string[], extra: Record<string, unknown> = {}, cache = new NameCache()) {
   const profile = parseProfile({ slug: "test", server: server.address, slots, ...extra });
   const s = new ProfileSession(profile, { cache, log: createLogger("test"), timing: TIMING });
-  const events: NormalisedEvent[] = [];
+  const events: TimedEvent[] = [];
   const statuses: SlotStatus[][] = [];
   s.on("event", (e) => events.push(e));
   s.on("status", (st) => statuses.push(st));
@@ -93,7 +93,7 @@ describe("ProfileSession against the fake server", () => {
     await waitFor(() => events.length >= 1, "an event");
     await Bun.sleep(50); // give the duplicate time to arrive
     expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ id: 1, type: "ItemSend", involvedSlot: 1, key: true });
+    expect(events[0]).toMatchObject({ type: "ItemSend", involvedSlot: 1, key: true });
     expect(events[0]!.parts.map((p) => p.text).join("")).toBe(
       "Mika sent Magic Power: Superguide to Jox_Peggle (Desert Palace - Big Chest)",
     );

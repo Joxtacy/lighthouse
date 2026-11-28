@@ -1,8 +1,10 @@
 // Starts a fake Archipelago server that plays a loop of scripted events, and the service pointed at it.
-// Milestone 1: events are logged to the console. From milestone 2 the overlay can be checked visually.
+// Open the printed overlay URL in a browser (or OBS) to check the overlay visually.
 //
-//   bun run dev:fake            FAKE_PORT=38290, an event every 1.8 s, a dropped connection every 40 s
-import { createLogger, isLogLevel, setLogLevel } from "../src/log.ts";
+//   bun run dev:fake    PORT=8080 for the service, FAKE_PORT=38290 for the fake server;
+//                       an event every 1.8 s, all connections dropped every 40 s
+import { loadConfig } from "../src/config.ts";
+import { createLogger, setLogLevel } from "../src/log.ts";
 import { startService, stopOnSignals } from "../src/main.ts";
 import { parseProfile } from "../src/profile.ts";
 import { startFakeServer } from "../test/fake-ap-server.ts";
@@ -10,8 +12,8 @@ import { fixture } from "../test/fixtures/load.ts";
 import { GAMES, SLOTS } from "../test/fixtures/world.ts";
 
 const port = Number(process.env.FAKE_PORT ?? 38290);
-const level = (process.env.LOG_LEVEL ?? "info").toLowerCase();
-if (isLogLevel(level)) setLogLevel(level);
+const config = loadConfig();
+setLogLevel(config.logLevel);
 const log = createLogger();
 
 const SCRIPT = [
@@ -26,8 +28,9 @@ log.info(`fake Archipelago server on ws://localhost:${fake.port}`);
 
 const service = startService(
   [parseProfile({ slug: "fake", name: "Fake multiworld", server: `localhost:${fake.port}`, slots: ["Jox_Peggle", "Jox_Refunct"] })],
-  { log },
+  { log, port: config.port, logEvents: config.logEvents },
 );
+log.info(`overlay: ${service.url}/overlay/fake`);
 
 let i = 0;
 const tick = setInterval(() => {
@@ -41,7 +44,6 @@ const drops = setInterval(() => {
 
 stopOnSignals(
   {
-    manager: service.manager,
     stop() {
       clearInterval(tick);
       clearInterval(drops);

@@ -1,0 +1,47 @@
+/* Ported from prototype.html. Transparent page; only the legend text and entry panels are drawn. */
+:root {
+  --ocean: rgba(14, 27, 44, 0.74);
+  --text: #c9d6d8;
+  --muted: #8fa3ad;
+  --fs: 18px;
+}
+html, body {
+  margin: 0; height: 100%; background: transparent; overflow: hidden;
+  font-family: "Atkinson Hyperlegible", system-ui, sans-serif;
+  font-size: var(--fs); color: var(--text); line-height: 1.35;
+}
+
+#feed-view { display: flex; height: 100%; flex-direction: column; }
+#legend {
+  display: flex; flex-wrap: wrap; gap: 6px 12px; padding: 10px 12px 8px;
+  font-size: 0.78em; color: var(--muted);
+}
+.chip { display: inline-flex; align-items: center; gap: 6px; }
+.chip .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); opacity: .35; }
+.chip.online .dot { opacity: 1; box-shadow: 0 0 6px var(--c); }
+/* The prototype wrote ".chip .mode", which matched nothing; the intent was a right-aligned mode chip. */
+.chip.mode { margin-left: auto; }
+#feed {
+  flex: 1; display: flex; flex-direction: column; justify-content: flex-end;
+  overflow: hidden; padding: 0 8px 8px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16%);
+          mask-image: linear-gradient(to bottom, transparent 0, #000 16%);
+}
+.entry {
+  background: var(--ocean); border-left: 3px solid var(--marker, transparent);
+  border-radius: 3px; padding: 7px 10px; margin-top: 6px;
+  overflow-wrap: anywhere;
+  animation: arrive .35s ease-out;
+}
+.entry.still { animation: none; }
+.entry.key { border-left-width: 5px; background: rgba(30, 48, 62, 0.86); }
+.entry.system { color: var(--muted); font-style: italic; }
+@keyframes arrive { from { opacity: 0; transform: translateX(14px); } }
+@media (prefers-reduced-motion: reduce) { .entry { animation: none; } }
+
+/* Archipelago's default client colours */
+.c-red { color: #EE0000; } .c-green { color: #00FF7F; } .c-yellow { color: #FAFAD2; }
+.c-blue { color: #6495ED; } .c-magenta { color: #EE00EE; } .c-cyan { color: #00EEEE; }
+.c-slateblue { color: #6D8BE8; } .c-plum { color: #AF99EF; } .c-salmon { color: #FA8072; }
+.c-white { color: #FFFFFF; } .c-orange { color: #FF7700; } .c-black { color: #000000; }
+.c-bold { font-weight: 700; } .c-underline { text-decoration: underline; }

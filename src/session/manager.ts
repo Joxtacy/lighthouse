@@ -1,13 +1,13 @@
 import { NameCache } from "../ap/names.ts";
 import type { ConnectionTiming } from "../ap/slot-connection.ts";
 import { Emitter } from "../emitter.ts";
-import type { NormalisedEvent } from "../feed/normalise.ts";
+import type { TimedEvent } from "../feed/normalise.ts";
 import type { Logger } from "../log.ts";
 import type { Profile } from "../profile.ts";
 import { ProfileSession, type SlotStatus } from "./profile-session.ts";
 
 type ManagerEvents = {
-  event: { slug: string; event: NormalisedEvent };
+  event: { slug: string; event: TimedEvent };
   status: { slug: string; slots: SlotStatus[] };
 };
 
