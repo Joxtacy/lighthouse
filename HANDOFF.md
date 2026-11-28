@@ -270,7 +270,7 @@ Colours are per-profile settings (`#rrggbb`). The defaults are the overlay's mut
 ### Overlay
 
 - **Page:** `/overlay/:slug/timer`, a separate OBS browser source. Transparent background; only the time is visible, in the state's colour.
-- **Format:** `H:MM:SS` with smaller tenths, e.g. `1:23:45.6`.
+- **Format:** `H:MM:SS` with smaller hundredths, e.g. `1:23:45.67`.
   - `font-variant-numeric: tabular-nums`. The bundled Atkinson Hyperlegible has proportional digits by default but includes `tnum`.
   - Same font as the feed.
   - The text scales to fill the browser source, so its size is set by resizing the source. It refits when the hours gain a digit.

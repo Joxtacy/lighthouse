@@ -107,10 +107,10 @@
   }
 
   function formatTime(ms) {
-    const tenths = Math.floor(ms / 100);
-    const s = Math.floor(tenths / 10);
+    const cs = Math.floor(ms / 10); // hundredths
+    const s = Math.floor(cs / 100);
     const pad = (n) => String(n).padStart(2, "0");
-    return `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}.${tenths % 10}`;
+    return `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}.${pad(cs % 100)}`;
   }
 
   const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });

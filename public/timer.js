@@ -7,7 +7,7 @@
 
   const box = document.getElementById("timer");
   const mainEl = document.getElementById("main");
-  const tenthsEl = document.getElementById("tenths");
+  const fracEl = document.getElementById("frac");
   const byEl = document.getElementById("by");
 
   let timer = { state: "idle", startedAt: null, pausedAt: null, pausedMs: 0, finishedAt: null, finishedBy: null };
@@ -24,10 +24,10 @@
   }
 
   function format(ms) {
-    const tenths = Math.floor(ms / 100);
-    const s = Math.floor(tenths / 10);
+    const cs = Math.floor(ms / 10); // hundredths
+    const s = Math.floor(cs / 100);
     const pad = (n) => String(n).padStart(2, "0");
-    return [`${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`, `.${tenths % 10}`];
+    return [`${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`, `.${pad(cs % 100)}`];
   }
 
   /** Scales the text to fill the browser source; measured at 100px, so it's one layout pass. */
@@ -40,12 +40,12 @@
   }
 
   function render() {
-    const [main, tenths] = format(elapsed());
-    if (main + tenths !== shown) {
+    const [main, frac] = format(elapsed());
+    if (main + frac !== shown) {
       const refit = main.length !== mainEl.textContent.length; // hours gained a digit
       mainEl.textContent = main;
-      tenthsEl.textContent = tenths;
-      shown = main + tenths;
+      fracEl.textContent = frac;
+      shown = main + frac;
       if (refit) fit();
     }
   }

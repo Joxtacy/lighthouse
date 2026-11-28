@@ -13,5 +13,5 @@ html, body { margin: 0; height: 100%; background: transparent; overflow: hidden;
   /* a soft shadow keeps the digits readable over a busy background */
   text-shadow: 0 0.03em 0.08em rgba(0, 0, 0, .55);
 }
-#tenths { font-size: .6em; }
+#frac { font-size: .6em; }
 #by { font-size: .2em; font-weight: 400; margin-top: .3em; opacity: .9; }

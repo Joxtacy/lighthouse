@@ -74,7 +74,7 @@ What the overlay shows:
 
 Each profile has one timer, with its own OBS browser source: `/overlay/<slug>/timer`. "Copy timer overlay URL" in the admin page gives you the address.
 
-- **Display:** the page is transparent and shows only the time, as `H:MM:SS` with smaller tenths (`1:23:45.6`). Resize the browser source to set the size; the text fills it.
+- **Display:** the page is transparent and shows only the time, as `H:MM:SS` with smaller hundredths (`1:23:45.67`). Resize the browser source to set the size; the text fills it.
 - **Colours:** the time is coloured by state: not started, running, paused or finished. All four colours are set per profile in the admin page.
 - **Stops by itself** when the profile's finish condition is met:
   - **All my slots** (default): every slot in the profile has reached its goal.
