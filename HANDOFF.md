@@ -208,6 +208,138 @@ Commit at the end of each milestone, with a message saying what now works.
 
 Stretch: data package caching by checksum; archipelago.gg room URL → current port; per-profile colour overrides for slot markers.
 
+## Run timer
+
+Added after v1. A stream timer that replaces LiveSplit for Archipelago runs. It stops automatically when my slots reach their goal, using the server's own goal messages. It never compares against previous runs: no splits, no ahead/behind, no history.
+
+### States and colours
+
+| State | Default colour |
+|---|---|
+| Not started (`idle`) | grey `#8fa3ad` |
+| Running | green `#8fd694` |
+| Paused | grey `#8fa3ad` |
+| Finished | blue `#8fc9f0` |
+
+Colours are per-profile settings (`#rrggbb`). The defaults are the overlay's muted grey, a soft green, and the prototype's "useful" blue, so they sit well on the sea chart.
+
+### Behaviour
+
+- One timer per profile. Elapsed time = (now − `started_at`) − total paused time, frozen at `finished_at` when finished.
+- Manual controls:
+  - `start`: idle only.
+  - `pause` and `resume`.
+  - `toggle`: start, pause or resume, depending on the state.
+  - `reset`: from any state.
+  - `finish`: running or paused. This is the fallback for when auto-finish can't work.
+- Repeating an action whose result is already the current state does nothing and returns 200, e.g. `pause` while paused, `toggle` or `finish` while finished. A Stream Deck press is never an error. An action that makes no sense returns 409, e.g. `pause` while idle.
+- Finishing while paused ends the pause first, so the shown time doesn't jump.
+- **Auto-finish on goal:**
+  - A `Goal` message for one of the profile's slots records that slot's goal time. The time is when the service received the message; `PrintJSON` has no timestamp of its own.
+  - When the finish condition is met, the timer finishes at the time of the goal that completed it.
+  - The finish condition is a profile setting:
+    - `all` (default): every slot in the profile has reached its goal.
+    - `any`: one slot in the profile has.
+    - `everyone`: the whole multiworld is done, other players included (see below).
+- **Whole multiworld done:** when the last player reaches their goal, the server also sends `Team #<n> has completed all of their games! Congratulations!` (`MultiServer.py` `update_client_status`).
+  - It's a `PrintJSON` with **no `type`**, so it's recognised by its exact text and our team number.
+  - It finishes an `everyone` timer at that message's time. `finishedBy` is the player whose `Goal` came last.
+  - Under `all` and `any` it changes nothing, because the timer has already finished by then.
+  - The feed shows it as its own type `TeamGoal`, in both modes.
+- Goals count only while the timer is running or paused. Goals while it's idle or finished are ignored.
+- Reset clears the timer and the recorded goals.
+- Timer state is stored in SQLite as timestamps, so a running timer survives service and OBS restarts.
+
+### Protocol findings (checked against `docs/network protocol.md` and `MultiServer.py` at `8d0b720`)
+
+- **Goal message:** `on_goal_achieved` sends `{"cmd": "PrintJSON", "type": "Goal", "team": t, "slot": s, "data": [{"text": "<name> (Team #n) has completed their goal."}]}` to **every** client. `slot` identifies the slot; the text uses the alias. It arrives once per connected slot, and the existing dedupe handles that.
+- **A goal can't be undone:** `update_client_status` refuses to move a slot away from `CLIENT_GOAL` (30).
+- **Client status can be read:**
+  - `Get` with keys `["_read_client_status_{team}_{slot}"]` returns `Retrieved` with the `ClientStatus` int, where 30 = goal. This needs an authenticated connection; we have one per slot.
+  - `SetNotify` on the same key sends a `SetReply` whenever it changes. Not needed while the Goal message covers live play.
+  - Slots that never connected read as 0.
+- **A goal reached while the service was down:**
+  - The status key tells us *that* the slot reached its goal, not *when*. On every `Connected`, each slot connection reads its own status.
+  - If it's 30, the timer is running or paused, and no goal is recorded for that slot, the goal is recorded at the time it was detected and marked `approximate`. The admin UI shows these with "≈". (Decision pending: see the plan.)
+- **Slots that already reached their goal when the timer starts:** if a slot's last known status is already goal when the timer is started, it's recorded as `beforeStart`. It counts as done for the `all` condition but never finishes the timer by itself. This keeps a restarted run from finishing instantly in a room where a slot already finished.
+  - Likewise, if the whole team was already done at start, an `everyone` timer ignores the team-done signal (stored as `team_done_before_start`).
+- **Team done while the service was down:** each `Connected` reads the status of every player slot on our team. If all are 30, that counts as an approximate team-done.
+  - The server skips the congratulation message if any player never connected; such a slot reads as 0 here too, so the two agree.
+- Side note: the server marks a slot `CLIENT_CONNECTED` (5) the first time anything connects to it, including our TextOnly clients. That has been true since milestone 1 and is harmless; it never touches goal.
+
+### Overlay
+
+- **Page:** `/overlay/:slug/timer`, a separate OBS browser source. Transparent background; only the time is visible, in the state's colour.
+- **Format:** `H:MM:SS` with smaller tenths, e.g. `1:23:45.6`.
+  - `font-variant-numeric: tabular-nums`. The bundled Atkinson Hyperlegible has proportional digits by default but includes `tnum`.
+  - Same font as the feed.
+  - The text scales to fill the browser source, so its size is set by resizing the source. It refits when the hours gain a digit.
+- **Live updates:** over the existing SSE stream.
+  - A `timer` message is sent on every state change, never as a tick.
+  - The snapshot and every `timer` message carry `serverTime`. The page corrects for the clock offset and animates locally with `requestAnimationFrame`.
+  - The timer page opens the stream with `?events=0`, so it doesn't receive the feed history or feed events.
+- **When finished by a goal:** a small second line under the time shows the slot that finished last, e.g. `Jox_Refunct`, in the finished colour. It isn't shown after a manual finish.
+
+### API
+
+- `POST /api/profiles/:slug/timer/{start|pause|resume|toggle|reset|finish}`, under the same optional `ADMIN_TOKEN` rule as the other write endpoints. Each returns the timer.
+- Timer JSON: `{ state, startedAt, pausedAt, pausedMs, finishedAt, finishedBy, goals: [{ slot, at, approximate, beforeStart }], serverTime, elapsedMs }`.
+  - `elapsedMs` is computed at `serverTime`.
+  - Times are ms since the epoch on the server clock.
+- Included in `GET /api/profiles` (as `timer`) and in the SSE snapshot.
+- New profile settings, edited via `PUT`:
+  - `timerFinishWhen`: `all`, `any` or `everyone`.
+  - `timerColors`: `{ idle, running, paused, finished }`.
+
+### Data model
+
+```
+profiles  + timer_finish_when    text  default 'all'  -- 'all' | 'any' | 'everyone'
+          + timer_color_idle, timer_color_running,
+            timer_color_paused, timer_color_finished  text  -- #rrggbb
+
+timers         profile_id pk fk (cascade), state, started_at, paused_at,
+               paused_ms, finished_at, finished_by (slot name),
+               team_done_before_start 0/1
+timer_goals    profile_id fk (cascade), slot_name, at (null if beforeStart),
+               approximate 0/1, before_start 0/1, pk (profile_id, slot_name)
+```
+
+Goals are keyed by slot name, and the `all` condition uses the profile's current slot list. Changing slots mid-run is allowed; the condition is checked again at the next goal.
+
+### Admin UI
+
+For each profile:
+- the current timer state and time, live
+- the control buttons
+- a finish-condition selector (all/any/everyone)
+- colour pickers for the four states
+- recorded goals, with ≈ for approximate ones
+- "Copy timer overlay URL"
+
+### Tests
+
+- Unit tests (pure timer module):
+  - elapsed time across pause/resume
+  - finishing while paused
+  - finish condition: all vs any, with two slots
+  - goals ignored before start and after finish
+  - before-start slots
+  - approximate goals
+  - reset
+  - which repeated actions do nothing and which return 409
+- Fake Archipelago server:
+  - emits a `Goal` message
+  - answers `Get` for `_read_client_status_*`
+- Integration tests:
+  - two slots reach their goals at different times, and the timer finishes at the second one
+  - a goal reached while disconnected is detected on reconnect
+  - a running timer survives a restart
+
+### Stream Deck
+
+The README documents StreamController command actions with `curl` for `timer/toggle` and `timer/reset`, like the mode endpoints.
+
 ## Working agreements
 
 - The repo uses **jj** (colocated with git). Use `jj` for version control: `jj describe -m "…"` then `jj new` at milestone boundaries, `jj st` / `jj log` to inspect. Don't push and don't create bookmarks; I'll handle publishing.
