@@ -16,6 +16,30 @@ export interface Profile {
   enabled: boolean;
   timerFinishWhen: FinishWhen;
   timerColors: TimerColors;
+  /** WebHost room page, e.g. https://archipelago.gg/room/<id>: tracker API and current port. */
+  roomUrl: string | null;
+  progressColor: string;
+}
+
+export const PROGRESS_COLOR_DEFAULT = "#7fc1c6";
+
+/** A WebHost room page URL split into what the API calls need. */
+export interface RoomRef {
+  origin: string; // https://archipelago.gg
+  host: string; // archipelago.gg (the game server runs on the same host)
+  roomId: string;
+}
+
+export function parseRoomUrl(url: string): RoomRef | null {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  const m = /^\/room\/([A-Za-z0-9_-]+)\/?$/.exec(u.pathname);
+  if (!m || (u.protocol !== "https:" && u.protocol !== "http:")) return null;
+  return { origin: u.origin, host: u.hostname, roomId: m[1]! };
 }
 
 export interface TimerColors {
@@ -99,10 +123,21 @@ export function parseProfile(input: unknown): Profile {
     timerColors[k as keyof TimerColors] = v.toLowerCase();
   }
 
+  const roomUrl = text("roomUrl", { max: 300 }) || null;
+  if (roomUrl && !parseRoomUrl(roomUrl)) {
+    throw new ValidationError("roomUrl must be a room page URL like https://archipelago.gg/room/<id>");
+  }
+
+  const progressColor = o.progressColor ?? PROGRESS_COLOR_DEFAULT;
+  if (typeof progressColor !== "string" || !/^#[0-9a-fA-F]{6}$/.test(progressColor)) {
+    throw new ValidationError("progressColor must be a colour like #7fc1c6");
+  }
+
   return {
     slug,
     name: text("name", { max: 80 }) || slug,
-    server: text("server", { required: true })!,
+    // With a room URL the address comes from the room's current port, so the server is optional.
+    server: text("server", { required: !roomUrl }) ?? "",
     password, // not trimmed: passwords may contain spaces
     slots,
     mode,
@@ -111,5 +146,7 @@ export function parseProfile(input: unknown): Profile {
     enabled,
     timerFinishWhen: timerFinishWhen as FinishWhen,
     timerColors,
+    roomUrl,
+    progressColor: progressColor.toLowerCase(),
   };
 }

@@ -55,6 +55,9 @@ const MIGRATIONS = [
      before_start INTEGER NOT NULL DEFAULT 0 CHECK (before_start IN (0, 1)),
      PRIMARY KEY (profile_id, slot_name)
    )`,
+  // Progress overlay: optional WebHost room URL (tracker API, current port) and the bar colour.
+  `ALTER TABLE profiles ADD COLUMN room_url TEXT;
+   ALTER TABLE profiles ADD COLUMN progress_color TEXT NOT NULL DEFAULT '#7fc1c6'`,
 ];
 
 /** Opens (creating if needed) the database and applies pending migrations. Use ":memory:" for tests. */

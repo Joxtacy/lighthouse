@@ -1,7 +1,10 @@
 import { GENERIC_GAME, invert, type NameCache } from "../ap/names.ts";
 import { ClientStatus, clientStatusKey, type Connected, type PrintJSON, type Retrieved, type RoomInfo, type RoomUpdate } from "../ap/protocol.ts";
+import { RoomResolver } from "../webhost/client.ts";
+import { parseRoomUrl } from "../profiles/profile.ts";
 import {
   DEFAULT_TIMING,
+  fixedServer,
   SlotConnection,
   type ConnectionTiming,
   type SlotConnectionHandler,
@@ -42,6 +45,10 @@ export type SessionEvents = {
   room: { seedName: string };
   goal: { slot: string; at: number; approximate: boolean };
   teamDone: { at: number; approximate: boolean; lastPlayer: string | null };
+  /** Checked locations of a slot; `total` when known (Connected gives it for our own slots). */
+  locations: { slot: number; checked: number[]; total?: number };
+  /** Player slots on our team at goal / all player slots. */
+  games: { done: number; total: number; team: number };
 };
 
 /**
@@ -58,6 +65,7 @@ export class ProfileSession extends Emitter<SessionEvents> implements SlotConnec
   private readonly goaledSlotIds = new Set<number>(); // any slot on our team known to be at goal
   private lastGoalPlayer: string | null = null;
   private teamDone = false;
+  private lastGames = "";
 
   constructor(
     readonly profile: Profile,
@@ -67,9 +75,11 @@ export class ProfileSession extends Emitter<SessionEvents> implements SlotConnec
     this.now = deps.now ?? Date.now;
     this.deduper = new Deduper(deps.dedupeWindowMs, this.now);
     this.room = new Room(new Set(profile.slots));
+    // With a WebHost room URL, look up the room's current port before each attempt (rooms move when they wake up).
+    const roomRef = profile.roomUrl ? parseRoomUrl(profile.roomUrl) : null;
+    const server = roomRef ? new RoomResolver(roomRef) : fixedServer(profile.server);
     this.conns = profile.slots.map(
-      (name) =>
-        new SlotConnection(name, profile.server, profile.password, this, deps.log.child(name), deps.timing ?? DEFAULT_TIMING),
+      (name) => new SlotConnection(name, server, profile.password, this, deps.log.child(name), deps.timing ?? DEFAULT_TIMING),
     );
   }
 
@@ -117,6 +127,9 @@ export class ProfileSession extends Emitter<SessionEvents> implements SlotConnec
 
   connected(conn: SlotConnection, pkt: Connected) {
     this.room.applyConnected(pkt);
+    const checked = pkt.checked_locations ?? [];
+    this.emit("locations", { slot: pkt.slot, checked, total: checked.length + (pkt.missing_locations?.length ?? 0) });
+    this.emitGames();
     // Goals reached while we weren't connected only show up in the status keys (30 = goal).
     const keys = this.room.playerSlotIds().map((id) => clientStatusKey(pkt.team, id));
     if (keys.length) conn.send([{ cmd: "Get", keys }]);
@@ -131,6 +144,16 @@ export class ProfileSession extends Emitter<SessionEvents> implements SlotConnec
       if (value === ClientStatus.GOAL) this.goalSeen(Number(key.slice(prefix.length)), true);
     }
     if (sawStatuses) this.checkTeamDone(true);
+    this.emitGames();
+  }
+
+  private emitGames() {
+    const players = this.room.playerSlotIds();
+    const games = { done: players.filter((id) => this.goaledSlotIds.has(id)).length, total: players.length, team: this.room.team };
+    const key = JSON.stringify(games);
+    if (key === this.lastGames) return;
+    this.lastGames = key;
+    this.emit("games", games);
   }
 
   /** Which of the profile's slots are known to be at goal, and whether the whole team is (for timer start). */
@@ -148,6 +171,7 @@ export class ProfileSession extends Emitter<SessionEvents> implements SlotConnec
     if (!approximate) this.lastGoalPlayer = this.room.playerName(slotId);
     const name = this.room.slotInfo.get(slotId)?.name;
     if (name && this.profile.slots.includes(name)) this.emit("goal", { slot: name, at: this.now(), approximate });
+    this.emitGames();
   }
 
   private checkTeamDone(approximate: boolean) {
@@ -162,8 +186,12 @@ export class ProfileSession extends Emitter<SessionEvents> implements SlotConnec
     this.emit("teamDone", { at: this.now(), approximate, lastPlayer: this.lastGoalPlayer });
   }
 
-  roomUpdate(_conn: SlotConnection, pkt: RoomUpdate) {
+  roomUpdate(conn: SlotConnection, pkt: RoomUpdate) {
     if (pkt.players) this.room.applyPlayers(pkt.players);
+    const s = conn.state;
+    if (pkt.checked_locations?.length && s.state === "online") {
+      this.emit("locations", { slot: s.slot, checked: pkt.checked_locations });
+    }
   }
 
   print(conn: SlotConnection, pkt: PrintJSON) {
@@ -175,6 +203,10 @@ export class ProfileSession extends Emitter<SessionEvents> implements SlotConnec
       this.goalSeen(pkt.slot, false);
     }
     if (doneTeam === this.room.team + 1) this.markTeamDone(false);
+    // Every location check is announced to the whole team as an ItemSend; item.player is the finder.
+    if (pkt.type === "ItemSend" && pkt.item && pkt.item.location > 0) {
+      this.emit("locations", { slot: pkt.item.player, checked: [pkt.item.location] });
+    }
     const body = normalise(pkt, this.room);
     if (!body) return;
     this.emit("event", { ts: this.now(), ...body });

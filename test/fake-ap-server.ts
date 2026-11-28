@@ -11,6 +11,8 @@ export interface FakeServerOptions {
   games: Record<string, GameData>;
   dataPackageDelayMs?: number; // simulate a slow download of a large data package
   seedName?: string; // default "fake-seed"
+  /** Per-slot location lists sent in Connected (default: none). */
+  locations?: Record<number, { checked: number[]; missing: number[] }>;
 }
 
 interface ClientData {
@@ -32,6 +34,8 @@ export interface FakeServer {
    * every client, then (if every player slot is now at goal) the untyped "Team #1 has completed…" message.
    */
   goal(slot: number): void;
+  /** `finder` checks `location`, holding an item for `receiver`: the ItemSend every client sees. */
+  check(finder: number, location: number, receiver?: number): void;
   /** Sets a slot's ClientStatus silently (e.g. a goal reached while our service was down). */
   setStatus(slot: number, status: number): void;
   /** Changes the seed_name sent in RoomInfo from now on (a new multiworld on the same address). */
@@ -124,8 +128,8 @@ export function startFakeServer(opts: FakeServerOptions): FakeServer {
               players: Object.entries(opts.slots)
                 .filter(([, s]) => s.type !== 2)
                 .map(([sid, s]) => ({ team: 0, slot: Number(sid), alias: s.name, name: s.name, class: "NetworkPlayer" })),
-              missing_locations: [],
-              checked_locations: [],
+              missing_locations: opts.locations?.[Number(id)]?.missing ?? [],
+              checked_locations: opts.locations?.[Number(id)]?.checked ?? [],
               slot_info: opts.slots,
               hint_points: 0,
             });
@@ -158,6 +162,14 @@ export function startFakeServer(opts: FakeServerOptions): FakeServer {
       if (playerSlots().every((id) => statuses.get(id) === 30)) {
         broadcastAll({ cmd: "PrintJSON", data: [{ text: "Team #1 has completed all of their games! Congratulations!" }] });
       }
+    },
+    check(finder, location, receiver = finder) {
+      const item = { item: 1, location, player: finder, flags: 0, class: "NetworkItem" };
+      const data =
+        finder === receiver
+          ? [{ type: "player_id", text: String(finder) }, { text: " found their " }, { type: "item_id", text: "1", player: receiver, flags: 0 }, { text: " (" }, { type: "location_id", text: String(location), player: finder }, { text: ")" }]
+          : [{ type: "player_id", text: String(finder) }, { text: " sent " }, { type: "item_id", text: "1", player: receiver, flags: 0 }, { text: " to " }, { type: "player_id", text: String(receiver) }, { text: " (" }, { type: "location_id", text: String(location), player: finder }, { text: ")" }];
+      broadcastAll({ cmd: "PrintJSON", type: "ItemSend", receiving: receiver, item, data });
     },
     setStatus(slot, status) {
       statuses.set(slot, status);

@@ -1,0 +1,25 @@
+/* Progress overlay: same panel look as the feed entries. Sizes are in em; progress.js sets the font size. */
+:root { --ocean: rgba(14, 27, 44, 0.74); --text: #c9d6d8; --muted: #8fa3ad; --fill: #7fc1c6; }
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+body { display: flex; align-items: center; justify-content: center; }
+#panel {
+  box-sizing: border-box; width: calc(100% - 4px);
+  background: var(--ocean); border-radius: .2em; padding: .35em .45em .3em;
+  font-family: "Atkinson Hyperlegible", system-ui, sans-serif; font-size: 20px;
+  color: var(--text); line-height: 1.2; text-align: center; white-space: nowrap;
+}
+#panel[hidden] { display: none; }
+#bar {
+  position: relative; height: 1.6em; border-radius: .2em; overflow: hidden;
+  background: rgba(255, 255, 255, .08);
+  display: flex; align-items: center; justify-content: center;
+}
+#bar[hidden] { display: none; }
+#fill { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--fill); opacity: .85; transition: width .6s ease-out; }
+#checks {
+  position: relative; font-weight: 700; font-variant-numeric: tabular-nums;
+  text-shadow: 0 .05em .15em rgba(0, 0, 0, .7);
+}
+#games { margin-top: .3em; font-weight: 700; font-size: .9em; font-variant-numeric: tabular-nums; }
+#games .scope { font-weight: 400; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { #fill { transition: none; } }

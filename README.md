@@ -6,6 +6,7 @@ A small self-hosted service that connects to [Archipelago](https://archipelago.g
 - **Overlay:** each profile gets a stable URL, `/overlay/<slug>`, to use as an OBS browser source. The page is transparent apart from its entry panels.
 - **Modes:** *Whole feed* or *Only my slots*. Switch from a Stream Deck with one HTTP call, and the overlay changes immediately.
 - **Run timer:** a separate overlay, `/overlay/<slug>/timer`, that stops by itself when your slots reach their goal. There's no comparison with earlier runs.
+- **Progress:** a separate overlay, `/overlay/<slug>/progress`, with checks done out of the total and games finished. With an archipelago.gg room URL it covers the whole multiworld, and the service also finds the room's current port by itself.
 - **History:** recent entries survive OBS and service restarts. A profile's history is cleared automatically when it connects to a different multiworld.
 
 It connects as a text-only client (`TextOnly` tag). It never checks locations, receives items, or sends chat.
@@ -85,6 +86,27 @@ Each profile has one timer, with its own OBS browser source: `/overlay/<slug>/ti
 - **Manual controls:** start, pause, resume, finish (a fallback) and reset. Reset also clears the recorded goals.
 - **Restarts:** the timer is stored as timestamps, so restarting the service or OBS doesn't lose a running timer.
 
+## Progress and room URLs
+
+`/overlay/<slug>/progress` shows a bar with checks done out of the total, e.g. `12.7% (375/2942)`, and `0/6 games finished` underneath.
+- **Look:** a translucent panel like the feed's entries. The bar colour is a profile setting.
+- **Size:** the bar stretches to the source's width, and its height sets the text size.
+
+**Games finished** works on any server. **Checks** depend on where the room runs:
+- **archipelago.gg, or any Archipelago WebHost:** put the room page in the profile's **Room URL**, e.g. `https://archipelago.gg/room/AbC123`.
+  - The service then reads the room's tracker API and covers every player's checks.
+  - Totals are read once per multiworld, and the checked lists every 60 seconds.
+  - Live checks from the game are added in between, so the bar moves as checks happen.
+- **A plain server without a WebHost** (e.g. `localhost:38281` for solo games): the game protocol only reports the locations of the slots you connect as.
+  - The bar covers your profile's slots, exactly.
+  - If those are every player in the room, which is typical for solo play, that's the whole multiworld. Otherwise the overlay adds "checks: my slots".
+
+**Room URL and ports:** archipelago.gg rooms go to sleep when nobody plays, and usually get a new port when they wake up.
+- With a room URL, the service looks up the room's current port before each connection attempt. You don't need to update the server address, and the **Server** field can stay empty.
+- The service **never wakes a room by itself**, since that would keep spinning up idle rooms. Rooms wake when someone opens the room page, as players do to get the address.
+- The admin page's **Wake room** button opens the room page for you.
+- The service's own connections don't count as activity, so a room still goes to sleep normally.
+
 ## Stream Deck (StreamController)
 
 Use a **Command** action that calls the mode endpoint.
@@ -133,7 +155,7 @@ Every request and response body is JSON. Errors come back as `{ "error": "messag
 | GET | `/overlay/:slug` | Overlay page |
 | GET | `/healthz` | `{"ok":true}` |
 | GET | `/api/profiles` | All profiles with live slot status (never includes passwords) |
-| POST 🔒 | `/api/profiles` | Create: `{slug, name, server, password?, slots, mode?, fontSize?, maxEntries?, enabled?, timerFinishWhen?, timerColors?}`. `slots` can be a list or a comma-separated string. `timerFinishWhen` is `all`, `any` or `everyone`. `timerColors` is `{idle, running, paused, finished}` as `#rrggbb`, and a partial object updates only the colours it names. |
+| POST 🔒 | `/api/profiles` | Create: `{slug, name, server, password?, slots, mode?, fontSize?, maxEntries?, enabled?, timerFinishWhen?, timerColors?}`. `slots` can be a list or a comma-separated string. `timerFinishWhen` is `all`, `any` or `everyone`. `timerColors` is `{idle, running, paused, finished}` as `#rrggbb`, and a partial object updates only the colours it names. Also `roomUrl?` (a WebHost room page; makes `server` optional) and `progressColor?`. |
 | GET 🔒 | `/api/profiles/:slug` | One profile, including its password (for the edit form) |
 | PUT 🔒 | `/api/profiles/:slug` | Update any fields except `slug`. Leaving out `password` keeps the current one. Changing server, password or slots reconnects. |
 | DELETE 🔒 | `/api/profiles/:slug` | Delete the profile and its history |
@@ -141,6 +163,8 @@ Every request and response body is JSON. Errors come back as `{ "error": "messag
 | POST 🔒 | `/api/profiles/:slug/mode/:mode` | `all`, `mine` or `toggle` |
 | POST 🔒 | `/api/profiles/:slug/timer/:action` | `start`, `pause`, `resume`, `toggle`, `reset` or `finish`. Returns the timer. Repeating an action that already took effect does nothing. An action that makes no sense in the current state (e.g. `pause` before start) returns 409. |
 | GET | `/overlay/:slug/timer` | Run timer page |
+| GET | `/overlay/:slug/progress` | Progress page |
+| POST 🔒 | `/api/profiles/:slug/wake` | Wake the profile's WebHost room (requests its room page). 400 without a room URL; 502 if the room page can't be reached. |
 | GET | `/api/profiles/:slug/stream` | Server-Sent Events for the overlay (see below) |
 
 **Stream events:**
@@ -149,8 +173,9 @@ Every request and response body is JSON. Errors come back as `{ "error": "messag
 - `status`: an updated slot legend.
 - `config`: changed display settings.
 - `timer`: the run timer, sent only when its state changes. The snapshot and every `timer` message carry `serverTime`, so the page can animate locally and correct for clock differences.
+- `progress`: `{checksDone, checksTotal, gamesDone, gamesTotal, scope}`, where `scope` is `room`, `mine`, or `null` when checks are unknown. Sent at most every 250 ms, and only when the numbers change.
 
-Add `?events=0` to get the snapshot and timer without the feed. The timer page does this.
+Add `?events=0` to get the snapshot, timer and progress without the feed. The timer and progress pages do this.
 
 Event parts are already resolved to names, and colours are named from Archipelago's default palette.
 
@@ -185,6 +210,5 @@ Test fixtures are hand-written from the Archipelago server source, plus some cap
 - `public/`: overlay and admin pages (plain HTML, CSS and JS) and the bundled font (Atkinson Hyperlegible, SIL OFL).
 
 **Not in v1:**
-- Resolving an archipelago.gg room URL to its current port. When a sleeping room wakes up on a new port, edit the profile's server.
 - Colour overrides for slot markers.
 - Caching data packages on disk.

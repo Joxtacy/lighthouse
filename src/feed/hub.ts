@@ -1,6 +1,7 @@
 import { Emitter } from "../emitter.ts";
 import type { Mode, Profile, TimerColors } from "../profiles/profile.ts";
 import type { TimerView } from "../timer/service.ts";
+import type { ProgressView } from "../progress/service.ts";
 import type { SlotStatus } from "../session/profile-session.ts";
 import type { Logger } from "../log.ts";
 import type { SessionManager } from "../session/manager.ts";
@@ -18,6 +19,7 @@ export interface OverlayConfig {
   fontSize: number;
   maxEntries: number;
   timerColors: TimerColors;
+  progressColor: string;
 }
 
 export interface LegendSlot extends SlotStatus {
@@ -29,6 +31,7 @@ export interface Snapshot {
   slots: LegendSlot[];
   events: NormalisedEvent[]; // oldest first; empty for subscribers that asked for no events
   timer: TimerView | null;
+  progress: ProgressView | null;
   serverTime: number; // ms; lets the overlay correct for clock offset
 }
 
@@ -38,14 +41,16 @@ export type FeedMessage =
   | { type: "event"; data: NormalisedEvent }
   | { type: "config"; data: OverlayConfig }
   | { type: "status"; data: { slots: LegendSlot[] } }
-  | { type: "timer"; data: TimerView };
+  | { type: "timer"; data: TimerView }
+  | { type: "progress"; data: ProgressView };
 
 export interface ProfileSource {
   get(slug: string): Profile | undefined;
 }
 
 export function overlayConfig(p: Profile): OverlayConfig {
-  return { slug: p.slug, name: p.name, mode: p.mode, fontSize: p.fontSize, maxEntries: p.maxEntries, timerColors: p.timerColors };
+  return { slug: p.slug, name: p.name, mode: p.mode, fontSize: p.fontSize, maxEntries: p.maxEntries, timerColors: p.timerColors,
+    progressColor: p.progressColor };
 }
 
 export interface Subscriber {
@@ -63,6 +68,7 @@ export interface Subscriber {
 export class FeedHub extends Emitter<{ event: { slug: string; event: NormalisedEvent } }> {
   private readonly subscribers = new Map<string, Set<Subscriber>>();
   private timerSource: (slug: string) => TimerView | null = () => null;
+  private progressSource: (slug: string) => ProgressView | null = () => null;
 
   constructor(
     private readonly manager: SessionManager,
@@ -114,6 +120,7 @@ export class FeedHub extends Emitter<{ event: { slug: string; event: NormalisedE
       slots: this.legend(slug),
       events: withEvents ? this.events.recent(slug) : [],
       timer: this.timerSource(slug),
+      progress: this.progressSource(slug),
       serverTime: Date.now(),
     };
   }
@@ -124,6 +131,14 @@ export class FeedHub extends Emitter<{ event: { slug: string; event: NormalisedE
 
   timerChanged(slug: string, timer: TimerView) {
     this.broadcast(slug, { type: "timer", data: timer });
+  }
+
+  setProgressSource(fn: (slug: string) => ProgressView | null) {
+    this.progressSource = fn;
+  }
+
+  progressChanged(slug: string, progress: ProgressView) {
+    this.broadcast(slug, { type: "progress", data: progress });
   }
 
   /** Call after a profile's display settings (name, mode, font size, max entries) change. */

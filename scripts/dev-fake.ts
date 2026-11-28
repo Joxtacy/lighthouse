@@ -8,6 +8,7 @@ import { openDatabase } from "../src/db.ts";
 import { createLogger, setLogLevel } from "../src/log.ts";
 import { startService, stopOnSignals } from "../src/main.ts";
 import { startFakeServer } from "../test/fake-ap-server.ts";
+import { startFakeWebHost } from "../test/fake-webhost.ts";
 import { fixture } from "../test/fixtures/load.ts";
 import { GAMES, SLOTS } from "../test/fixtures/world.ts";
 
@@ -23,14 +24,28 @@ const SCRIPT = [
 ];
 const packets = await Promise.all(SCRIPT.map(fixture));
 
-const fake = startFakeServer({ port, slots: SLOTS, games: GAMES });
+// Location ids per slot cover the ids the scripted ItemSends use, so the progress overlay moves.
+const range = (from: number, n: number) => Array.from({ length: n }, (_, i) => from + i);
+const LOCATIONS = {
+  1: { checked: range(220, 12), missing: [...range(200, 20), ...range(232, 28)] },
+  2: { checked: range(410, 6), missing: [...range(400, 10), ...range(416, 24)] },
+  3: { checked: range(610, 30), missing: [...range(600, 10), ...range(640, 40)] },
+  4: { checked: range(810, 9), missing: [...range(800, 10), ...range(819, 21)] },
+};
+const fake = startFakeServer({ port, slots: SLOTS, games: GAMES, locations: LOCATIONS });
+// A fake WebHost too: the profile uses its room URL, so the port is looked up and progress covers every slot.
+const web = startFakeWebHost({
+  port: fake.port,
+  totals: Object.fromEntries(Object.entries(LOCATIONS).map(([s, l]) => [s, l.checked.length + l.missing.length])),
+  checked: Object.fromEntries(Object.entries(LOCATIONS).map(([s, l]) => [s, l.checked])),
+});
 log.info(`fake Archipelago server on ws://localhost:${fake.port}`);
 
 // In-memory database unless DB_PATH is set explicitly, so dev runs don't touch real profiles.
 const db = openDatabase(process.env.DB_PATH ?? ":memory:");
 const service = startService({ db, log, port: config.port, logEvents: config.logEvents, adminToken: config.adminToken, historySize: config.historySize });
 try {
-  service.profiles.create({ slug: "fake", name: "Fake multiworld", server: `localhost:${fake.port}`, slots: ["Jox_Peggle", "Jox_Refunct"] });
+  service.profiles.create({ slug: "fake", name: "Fake multiworld", roomUrl: web.roomUrl, slots: ["Jox_Peggle", "Jox_Refunct"] });
 } catch {
   // already exists in a persistent DB_PATH
 }
@@ -54,6 +69,7 @@ stopOnSignals(
       clearInterval(drops);
       service.stop();
       fake.stop();
+      web.stop();
     },
   },
   log,

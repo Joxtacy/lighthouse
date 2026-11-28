@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDatabase } from "../src/db.ts";
-import { parseProfile, ValidationError } from "../src/profiles/profile.ts";
+import { parseProfile, parseRoomUrl, ValidationError } from "../src/profiles/profile.ts";
 import { ProfileStore, SlugTakenError } from "../src/profiles/store.ts";
 
 const sample = (extra: Record<string, unknown> = {}) =>
@@ -36,6 +36,8 @@ describe("ProfileStore", () => {
       seedName: null,
       timerFinishWhen: "all",
       timerColors: { idle: "#8fa3ad", running: "#8fd694", paused: "#8fa3ad", finished: "#8fc9f0" },
+      roomUrl: null,
+      progressColor: "#7fc1c6",
     });
     expect(s.get("thursday")).toEqual(created);
     expect(s.list()).toEqual([created]);
@@ -113,7 +115,21 @@ describe("parseProfile", () => {
       mode: "all", fontSize: 18, maxEntries: 30, enabled: true,
       timerFinishWhen: "all",
       timerColors: { idle: "#8fa3ad", running: "#8fd694", paused: "#8fa3ad", finished: "#8fc9f0" },
+      roomUrl: null,
+      progressColor: "#7fc1c6",
     });
+  });
+
+  test("room URL: optional, validated, and makes the server optional", () => {
+    const p = parseProfile({ slug: "ok", slots: ["a"], roomUrl: " https://archipelago.gg/room/AbC-12_x " });
+    expect(p).toMatchObject({ roomUrl: "https://archipelago.gg/room/AbC-12_x", server: "" });
+    expect(parseRoomUrl(p.roomUrl!)).toEqual({ origin: "https://archipelago.gg", host: "archipelago.gg", roomId: "AbC-12_x" });
+    expect(parseRoomUrl("http://localhost:8000/room/xyz/")).toEqual({ origin: "http://localhost:8000", host: "localhost", roomId: "xyz" });
+    expect(() => parseProfile({ slug: "ok", slots: ["a"] })).toThrow(/server is required/);
+    bad({ roomUrl: "https://archipelago.gg/tracker/abc" }, /roomUrl must be/);
+    bad({ roomUrl: "ftp://archipelago.gg/room/abc" }, /roomUrl must be/);
+    bad({ progressColor: "teal" }, /progressColor must be/);
+    expect(parseProfile({ slug: "ok", server: "s:1", slots: ["a"], roomUrl: "" }).roomUrl).toBeNull();
   });
 
   test("timer settings: partial colours merge with defaults, are normalised, and are validated", () => {

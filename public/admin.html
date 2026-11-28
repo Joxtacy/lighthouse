@@ -26,8 +26,12 @@
     <label for="f-slug">Slug</label>
     <input id="f-slug" name="slug" maxlength="64" pattern="[a-z0-9]([a-z0-9-]*[a-z0-9])?" placeholder="thursday-sync" required>
     <div class="hint">Used in the overlay URL. Lowercase letters, digits and dashes. Can't be changed later.</div>
+    <label for="f-room">Room URL <span class="muted">(optional)</span></label>
+    <input id="f-room" name="roomUrl" type="url" placeholder="https://archipelago.gg/room/…">
+    <div class="hint">For rooms on archipelago.gg (or another WebHost): finds the room's current port by itself and gives the progress overlay the whole multiworld's checks.</div>
     <label for="f-server">Server</label>
-    <input id="f-server" name="server" placeholder="archipelago.gg:38281" required>
+    <input id="f-server" name="server" placeholder="archipelago.gg:38281">
+    <div class="hint">Needed without a room URL, e.g. <code>localhost:38281</code>. Ignored when a room URL is set.</div>
     <label for="f-slots">Slot names</label>
     <input id="f-slots" name="slots" placeholder="Jox_Peggle, Jox_Refunct" required>
     <div class="hint">Separate several slots with commas.</div>

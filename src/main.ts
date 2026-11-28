@@ -10,6 +10,7 @@ import { ProfileService } from "./profiles/service.ts";
 import { ProfileStore } from "./profiles/store.ts";
 import { SessionManager, type ManagerOptions } from "./session/manager.ts";
 import { TimerService } from "./timer/service.ts";
+import { ProgressService } from "./progress/service.ts";
 import { TimerStore } from "./timer/store.ts";
 
 export interface ServiceOptions extends Partial<ManagerOptions> {
@@ -19,6 +20,7 @@ export interface ServiceOptions extends Partial<ManagerOptions> {
   logEvents?: boolean;
   adminToken?: string;
   historySize?: number;
+  progressPollMs?: number; // tests only
 }
 
 export interface Service {
@@ -26,6 +28,7 @@ export interface Service {
   hub: FeedHub;
   profiles: ProfileService;
   timers: TimerService;
+  progress: ProgressService;
   url: string;
   stop(): void;
 }
@@ -36,7 +39,8 @@ export function startService(opts: ServiceOptions): Service {
   const manager = new SessionManager({ ...opts, log });
   const hub = new FeedHub(manager, store, new EventStore(opts.db, opts.historySize), log);
   const timers = new TimerService(new TimerStore(opts.db), store, manager, hub, log);
-  const profiles = new ProfileService(store, manager, hub, timers, log);
+  const progress = new ProgressService(store, manager, hub, log, opts.progressPollMs);
+  const profiles = new ProfileService(store, manager, hub, timers, progress, log);
   if (opts.logEvents ?? true) {
     const colour = process.stdout.isTTY ?? false;
     hub.on("event", ({ slug, event }) => console.log(formatEvent(slug, event, colour)));
@@ -49,8 +53,10 @@ export function startService(opts: ServiceOptions): Service {
     hub,
     profiles,
     timers,
+    progress,
     url: `http://localhost:${http.port}`,
     stop() {
+      progress.stop();
       manager.stopAll();
       http.stop(true);
     },

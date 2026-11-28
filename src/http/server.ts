@@ -17,6 +17,8 @@ const STATIC: Record<string, string> = {
   "/static/admin.js": "admin.js",
   "/static/timer.css": "timer.css",
   "/static/timer.js": "timer.js",
+  "/static/progress.css": "progress.css",
+  "/static/progress.js": "progress.js",
   "/static/fonts.css": "fonts.css",
   "/static/fonts/OFL.txt": "fonts/OFL.txt",
   ...Object.fromEntries(
@@ -52,6 +54,7 @@ export function startHttp({ port, hub, profiles, service, timers, log, adminToke
       "/healthz": () => Response.json({ ok: true }),
       "/overlay/:slug": (req) => (profiles.get(req.params.slug) ? file("overlay.html") : notFound()),
       "/overlay/:slug/timer": (req) => (profiles.get(req.params.slug) ? file("timer.html") : notFound()),
+      "/overlay/:slug/progress": (req) => (profiles.get(req.params.slug) ? file("progress.html") : notFound()),
       "/api/profiles/:slug/stream": (req, srv) =>
         profiles.get(req.params.slug) ? sseResponse(req, srv, hub, req.params.slug) : notFound(),
       ...Object.fromEntries(Object.entries(STATIC).map(([path, name]) => [path, () => file(name)])),

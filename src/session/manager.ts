@@ -12,6 +12,10 @@ type ManagerEvents = {
   room: { slug: string; seedName: string };
   goal: { slug: string } & SessionEvents["goal"];
   teamDone: { slug: string } & SessionEvents["teamDone"];
+  locations: { slug: string } & SessionEvents["locations"];
+  games: { slug: string } & SessionEvents["games"];
+  /** A new session started for the profile (first start, or a restart after its connection settings changed). */
+  started: { slug: string };
 };
 
 export interface ManagerOptions {
@@ -23,7 +27,12 @@ export interface ManagerOptions {
 
 /** Fields whose change requires reconnecting. Mode and display options apply live. */
 export function needsReconnect(a: Profile, b: Profile): boolean {
-  return a.server !== b.server || a.password !== b.password || JSON.stringify(a.slots) !== JSON.stringify(b.slots);
+  return (
+    a.server !== b.server ||
+    a.password !== b.password ||
+    a.roomUrl !== b.roomUrl ||
+    JSON.stringify(a.slots) !== JSON.stringify(b.slots)
+  );
 }
 
 /** Keeps one ProfileSession per enabled profile. */
@@ -57,10 +66,13 @@ export class SessionManager extends Emitter<ManagerEvents> {
     const offRoom = session.on("room", ({ seedName }) => this.emit("room", { slug: profile.slug, seedName }));
     const offGoal = session.on("goal", (g) => this.emit("goal", { slug: profile.slug, ...g }));
     const offTeam = session.on("teamDone", (d) => this.emit("teamDone", { slug: profile.slug, ...d }));
+    const offLoc = session.on("locations", (l) => this.emit("locations", { slug: profile.slug, ...l }));
+    const offGames = session.on("games", (g) => this.emit("games", { slug: profile.slug, ...g }));
     this.sessions.set(profile.slug, {
       session,
-      unsubscribe: () => (offEvent(), offStatus(), offRoom(), offGoal(), offTeam()),
+      unsubscribe: () => (offEvent(), offStatus(), offRoom(), offGoal(), offTeam(), offLoc(), offGames()),
     });
+    this.emit("started", { slug: profile.slug });
     session.start();
   }
 

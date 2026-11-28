@@ -53,6 +53,8 @@ export interface Connected {
   players?: NetworkPlayer[];
   // JSON object keys are strings: "1", "2", …
   slot_info?: Record<string, NetworkSlot>;
+  missing_locations?: number[]; // this slot's unchecked locations
+  checked_locations?: number[]; // this slot's checked locations
 }
 
 export interface ConnectionRefused {
@@ -64,6 +66,7 @@ export interface ConnectionRefused {
 export interface RoomUpdate {
   cmd: "RoomUpdate";
   players?: NetworkPlayer[];
+  checked_locations?: number[]; // new checks of the connected slot (partial)
 }
 
 export interface NetworkItem {

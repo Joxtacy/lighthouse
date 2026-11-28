@@ -26,11 +26,14 @@ interface Row {
   timer_color_running: string;
   timer_color_paused: string;
   timer_color_finished: string;
+  room_url: string | null;
+  progress_color: string;
 }
 
 const COLUMNS =
   "slug, name, server, password, slots, mode, font_size, max_entries, enabled, created_at, updated_at, seed_name, " +
-  "timer_finish_when, timer_color_idle, timer_color_running, timer_color_paused, timer_color_finished";
+  "timer_finish_when, timer_color_idle, timer_color_running, timer_color_paused, timer_color_finished, " +
+  "room_url, progress_color";
 
 function fromRow(r: Row): StoredProfile {
   return {
@@ -53,6 +56,8 @@ function fromRow(r: Row): StoredProfile {
       paused: r.timer_color_paused,
       finished: r.timer_color_finished,
     },
+    roomUrl: r.room_url,
+    progressColor: r.progress_color,
   };
 }
 
@@ -72,6 +77,8 @@ function params(p: Profile) {
     timer_color_running: p.timerColors.running,
     timer_color_paused: p.timerColors.paused,
     timer_color_finished: p.timerColors.finished,
+    room_url: p.roomUrl,
+    progress_color: p.progressColor,
   };
 }
 
@@ -90,9 +97,11 @@ export class ProfileStore {
       get: db.query<Row, { slug: string }>(`SELECT ${COLUMNS} FROM profiles WHERE slug = $slug`),
       insert: db.query<Row, ReturnType<typeof params> & { now: number }>(
         `INSERT INTO profiles (slug, name, server, password, slots, mode, font_size, max_entries, enabled, created_at, updated_at,
-           timer_finish_when, timer_color_idle, timer_color_running, timer_color_paused, timer_color_finished)
+           timer_finish_when, timer_color_idle, timer_color_running, timer_color_paused, timer_color_finished,
+           room_url, progress_color)
          VALUES ($slug, $name, $server, $password, $slots, $mode, $font_size, $max_entries, $enabled, $now, $now,
-           $timer_finish_when, $timer_color_idle, $timer_color_running, $timer_color_paused, $timer_color_finished)
+           $timer_finish_when, $timer_color_idle, $timer_color_running, $timer_color_paused, $timer_color_finished,
+           $room_url, $progress_color)
          RETURNING ${COLUMNS}`,
       ),
       update: db.query<Row, ReturnType<typeof params> & { now: number }>(
@@ -100,7 +109,7 @@ export class ProfileStore {
            font_size = $font_size, max_entries = $max_entries, enabled = $enabled, updated_at = $now,
            timer_finish_when = $timer_finish_when, timer_color_idle = $timer_color_idle,
            timer_color_running = $timer_color_running, timer_color_paused = $timer_color_paused,
-           timer_color_finished = $timer_color_finished
+           timer_color_finished = $timer_color_finished, room_url = $room_url, progress_color = $progress_color
          WHERE slug = $slug
          RETURNING ${COLUMNS}`,
       ),

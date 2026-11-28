@@ -4,6 +4,9 @@ import type { SessionManager } from "../session/manager.ts";
 import { parseProfile, ValidationError, type Mode, type Profile } from "./profile.ts";
 import type { ProfileStore, StoredProfile } from "./store.ts";
 import type { TimerService, TimerView } from "../timer/service.ts";
+import type { ProgressService, ProgressView } from "../progress/service.ts";
+import { wakeRoom } from "../webhost/client.ts";
+import { parseRoomUrl } from "./profile.ts";
 
 export class NotFoundError extends Error {}
 
@@ -13,8 +16,10 @@ export interface AdminProfile extends Omit<StoredProfile, "password"> {
   hasPassword: boolean;
   overlayPath: string;
   timerOverlayPath: string;
+  progressOverlayPath: string;
   slotStatus: LegendSlot[];
   timer: TimerView;
+  progress: ProgressView;
 }
 
 /**
@@ -27,6 +32,7 @@ export class ProfileService {
     private readonly manager: SessionManager,
     private readonly hub: FeedHub,
     private readonly timers: TimerService,
+    private readonly progress: ProgressService,
     private readonly log: Logger,
   ) {
     manager.on("room", ({ slug, seedName }) => this.roomSeen(slug, seedName));
@@ -99,6 +105,15 @@ export class ProfileService {
     return this.save(current, { ...current, mode: next });
   }
 
+  /** Requests the room page, which starts a sleeping WebHost room. Throws WebHostError. */
+  async wakeRoom(slug: string): Promise<void> {
+    const p = this.require(slug);
+    const room = p.roomUrl ? parseRoomUrl(p.roomUrl) : null;
+    if (!room) throw new ValidationError("this profile has no room URL");
+    await wakeRoom(room);
+    this.log.info("room woken", { slug });
+  }
+
   delete(slug: string) {
     if (!this.store.delete(slug)) throw new NotFoundError(`no profile "${slug}"`);
     this.manager.stop(slug);
@@ -130,8 +145,10 @@ export class ProfileService {
       hasPassword: password !== "",
       overlayPath: `/overlay/${p.slug}`,
       timerOverlayPath: `/overlay/${p.slug}/timer`,
+      progressOverlayPath: `/overlay/${p.slug}/progress`,
       slotStatus: this.hub.legend(p.slug),
       timer: this.timers.view(p.slug),
+      progress: this.progress.view(p.slug),
     };
   }
 }

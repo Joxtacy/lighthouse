@@ -51,13 +51,23 @@ export function candidateUrls(server: string): string[] {
   return /^wss?:\/\//i.test(s) ? [s] : [`wss://${s}`, `ws://${s}`];
 }
 
+/** Where to connect: a fixed address, or one looked up before each attempt (a WebHost room's current port). */
+export interface ServerSource {
+  address(): string | Promise<string>;
+  /** Called when the address couldn't be reached, so a cached lookup can be dropped. */
+  invalidate?(): void;
+}
+
+export const fixedServer = (server: string): ServerSource => ({ address: () => server });
+
 let nextConnectionId = 1;
 
 /** One WebSocket to one slot, with handshake, scheme fallback and reconnect. */
 export class SlotConnection {
   /** Unique per connection object; used as the dedupe source. */
   readonly id = `c${nextConnectionId++}`;
-  private readonly urls: string[];
+  private urls: string[] = [];
+  private connectAttempt = 0; // guards against a stop/start while an address lookup is pending
   private readonly uuid = crypto.randomUUID(); // stable across reconnects, like a real client's cached uuid
   private ws: WebSocket | null = null;
   private goodUrl: number | null = null; // last URL that opened; tried first next time
@@ -75,15 +85,13 @@ export class SlotConnection {
 
   constructor(
     readonly slotName: string,
-    server: string,
+    private readonly server: ServerSource,
     private readonly password: string,
     private readonly handler: SlotConnectionHandler,
     private readonly log: Logger,
     private readonly timing: ConnectionTiming = DEFAULT_TIMING,
     private readonly random: () => number = Math.random,
-  ) {
-    this.urls = candidateUrls(server);
-  }
+  ) {}
 
   get state(): SlotState {
     return this._state;
@@ -98,6 +106,7 @@ export class SlotConnection {
 
   stop() {
     this.stopped = true;
+    this.connectAttempt++;
     this.clearTimers();
     this.failPendingPackage("connection stopped");
     const ws = this.ws;
@@ -126,8 +135,22 @@ export class SlotConnection {
     });
   }
 
-  private connect() {
+  private async connect() {
     this.setState({ state: "connecting" });
+    const attempt = ++this.connectAttempt;
+    let address: string;
+    try {
+      address = await this.server.address();
+    } catch (err) {
+      if (this.stopped || attempt !== this.connectAttempt) return;
+      this.log.warn("can't look up the server address", { error: err instanceof Error ? err.message : String(err) });
+      this.scheduleRetry();
+      return;
+    }
+    if (this.stopped || attempt !== this.connectAttempt) return;
+    const urls = candidateUrls(address);
+    if (urls.join() !== this.urls.join()) this.goodUrl = null; // a new address: no scheme known to work yet
+    this.urls = urls;
     const order = this.goodUrl === null
       ? this.urls.map((_, i) => i)
       : [this.goodUrl, ...this.urls.map((_, i) => i).filter((i) => i !== this.goodUrl)];
@@ -190,6 +213,7 @@ export class SlotConnection {
         return;
       }
       if (this._state.state === "online") this.log.info("disconnected", { code: ev.code });
+      if (!opened) this.server.invalidate?.(); // the room may have moved to another port
       this.scheduleRetry();
     };
   }

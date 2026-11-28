@@ -5,6 +5,7 @@ import { NotFoundError, type ProfileService } from "../profiles/service.ts";
 import { SlugTakenError } from "../profiles/store.ts";
 import { TimerNotFoundError, type TimerService } from "../timer/service.ts";
 import { TIMER_ACTIONS, TimerConflictError, type TimerAction } from "../timer/timer.ts";
+import { WebHostError } from "../webhost/client.ts";
 
 type Handler = (req: Bun.BunRequest<string>) => Response | Promise<Response>;
 
@@ -50,6 +51,7 @@ export function profileRoutes(profiles: ProfileService, timers: TimerService, lo
       if (err instanceof ValidationError) return error(400, err.message);
       if (err instanceof NotFoundError || err instanceof TimerNotFoundError) return error(404, err.message);
       if (err instanceof TimerConflictError) return error(409, err.message);
+      if (err instanceof WebHostError) return error(502, `room page: ${err.message}`);
       if (err instanceof SlugTakenError) return error(409, err.message);
       log.error("API request failed", { method: req.method, path: new URL(req.url).pathname, error: String(err) });
       return error(500, "internal error");
@@ -70,6 +72,12 @@ export function profileRoutes(profiles: ProfileService, timers: TimerService, lo
       DELETE: h((req) => {
         profiles.delete(param(req, "slug"));
         return new Response(null, { status: 204 });
+      }, authed),
+    },
+    "/api/profiles/:slug/wake": {
+      POST: h(async (req) => {
+        await profiles.wakeRoom(param(req, "slug"));
+        return json({ ok: true });
       }, authed),
     },
     "/api/profiles/:slug/enable": { POST: h((req) => json(profiles.setEnabled(param(req, "slug"), true)), authed) },

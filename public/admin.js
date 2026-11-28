@@ -161,6 +161,54 @@
     return { el, stateEl };
   }
 
+  // ---------- progress ----------
+
+  function progressText(pr) {
+    if (!pr || pr.gamesTotal === 0) return "Waiting for the room…";
+    const games = `${pr.gamesDone}/${pr.gamesTotal} games finished`;
+    if (pr.scope === null || pr.checksTotal === 0) return `${games} · checks unknown`;
+    const pct = pr.checksDone === pr.checksTotal ? "100" : ((100 * pr.checksDone) / pr.checksTotal).toFixed(1);
+    return `${pct}% (${pr.checksDone}/${pr.checksTotal} checks${pr.scope === "mine" ? ", my slots" : ""}) · ${games}`;
+  }
+
+  function renderProgress(p) {
+    const summary = h("p", { class: "progress-summary" }, progressText(p.progress));
+    const urlInput = h("input", { readonly: true, value: location.origin + p.progressOverlayPath, "aria-label": `Progress overlay URL for ${p.name}` });
+    const copyBtn = h("button", { type: "button", "data-action": "copy-progress", onclick: () => copy(urlInput, copyBtn) }, "Copy progress overlay URL");
+    const wakeBtn = p.roomUrl
+      ? h("button", { type: "button", "data-action": "wake", onclick: () => wake(p, wakeBtn) }, "Wake room")
+      : null;
+    const el = h("section", { class: "progress", "aria-label": "Progress" },
+      h("h3", {}, "Progress"),
+      summary,
+      h("div", { class: "timer-settings" },
+        h("label", { class: "swatch" },
+          h("input", { type: "color", value: p.progressColor, "data-action": "progress-color",
+            onchange: (e) => saveSettings(p, { progressColor: e.target.value }) }),
+          "Bar colour"),
+        wakeBtn,
+        p.roomUrl ? h("a", { href: p.roomUrl, target: "_blank", rel: "noopener" }, "Room page") : null),
+      h("div", { class: "url" }, urlInput, copyBtn),
+    );
+    return { el, summary };
+  }
+
+  async function wake(p, btn) {
+    btn.disabled = true;
+    try {
+      await api("POST", `/api/profiles/${encodeURIComponent(p.slug)}/wake`);
+      btn.textContent = "Woken; connecting…";
+    } catch (err) {
+      alert(err.message);
+      btn.textContent = "Wake room";
+    }
+    setTimeout(() => {
+      btn.disabled = false;
+      btn.textContent = "Wake room";
+    }, 5000);
+    refresh();
+  }
+
   // Animate every visible timer locally; the API only reports state changes.
   setInterval(() => {
     for (const { timer, offset, timeEl } of timers.values()) {
@@ -193,6 +241,7 @@
     const modeBtn = (mode, label) =>
       h("button", { type: "button", "data-action": `mode-${mode}`, "aria-pressed": String(p.mode === mode), onclick: () => setMode(p, mode) }, label);
     const timerParts = renderTimer(p);
+    const progressParts = renderProgress(p);
     const el = h("li", { class: "card" + (p.enabled ? "" : " disabled") },
       h("div", { class: "card-head" },
         h("h2", {}, p.name),
@@ -200,11 +249,13 @@
         h("span", { class: "badge" + (p.enabled ? " on" : "") }, p.enabled ? "enabled" : "disabled"),
       ),
       h("p", { class: "meta" },
-        `${p.server} · ${p.fontSize}px · ${p.maxEntries} entries` + (p.hasPassword ? " · password set" : "")),
+        `${p.roomUrl ? `room ${p.roomUrl}` : p.server} · ${p.fontSize}px · ${p.maxEntries} entries` +
+          (p.hasPassword ? " · password set" : "")),
       slotsEl,
       h("div", { class: "mode", role: "group", "aria-label": "Show" }, modeBtn("all", "Whole feed"), modeBtn("mine", "Only my slots")),
       h("div", { class: "url" }, urlInput, copyBtn),
       timerParts.el,
+      progressParts.el,
       h("div", { class: "card-actions" },
         h("button", { type: "button", "data-action": "enabled", onclick: () => toggleEnabled(p) }, p.enabled ? "Disable" : "Enable"),
         h("button", { type: "button", "data-action": "edit", onclick: () => openEdit(p.slug) }, "Edit"),
@@ -213,7 +264,7 @@
         h("button", { type: "button", class: "danger", onclick: () => remove(p) }, "Delete"),
       ),
     );
-    return { el, slotsEl, timerStateEl: timerParts.stateEl };
+    return { el, slotsEl, timerStateEl: timerParts.stateEl, progressEl: progressParts.summary };
   }
 
   /** The timer's state as it affects the UI (without the moving parts). */
@@ -225,7 +276,7 @@
     const seen = new Set();
     const ordered = profiles.map((p) => {
       seen.add(p.slug);
-      const { slotStatus, timer, ...settings } = p;
+      const { slotStatus, timer, progress, ...settings } = p;
       const key = JSON.stringify(settings);
       let card = cards.get(p.slug);
       if (!card || card.key !== key) {
@@ -238,6 +289,7 @@
         if (focused) card.el.querySelector(`[data-action="${focused}"]`)?.focus();
       } else {
         card.slotsEl.replaceChildren(...renderSlots(p));
+        card.progressEl.textContent = progressText(progress);
         if (card.timerKey !== timerKey(timer)) {
           const focused = card.timerStateEl.contains(document.activeElement);
           card.timerStateEl.replaceChildren(...renderTimerState(p));
@@ -328,6 +380,7 @@
     form.elements.name.value = p.name || "";
     form.elements.slug.value = p.slug || "";
     form.elements.server.value = p.server || "";
+    form.elements.roomUrl.value = p.roomUrl || "";
     form.elements.slots.value = (p.slots || []).join(", ");
     form.elements.password.value = p.password || "";
     form.elements.mode.value = p.mode || "all";
@@ -378,6 +431,7 @@
     const body = {
       name: f.name.value,
       server: f.server.value,
+      roomUrl: f.roomUrl.value.trim() || null,
       slots: f.slots.value,
       password: f.password.value,
       mode: f.mode.value,
