@@ -1,0 +1,1 @@
+{ "cmd": "PrintJSON", "type": "Countdown", "countdown": 3, "data": [{ "text": "[Server]: 3" }] }

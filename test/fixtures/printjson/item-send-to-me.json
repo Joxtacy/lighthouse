@@ -1,0 +1,16 @@
+{
+  "cmd": "PrintJSON",
+  "type": "ItemSend",
+  "receiving": 2,
+  "item": { "item": 300, "location": 800, "player": 4, "flags": 2 },
+  "data": [
+    { "type": "player_id", "text": "4" },
+    { "text": " sent " },
+    { "type": "item_id", "text": "300", "player": 2, "flags": 2 },
+    { "text": " to " },
+    { "type": "player_id", "text": "2" },
+    { "text": " (" },
+    { "type": "location_id", "text": "800", "player": 4 },
+    { "text": ")" }
+  ]
+}

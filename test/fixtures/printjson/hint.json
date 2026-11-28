@@ -1,0 +1,22 @@
+{
+  "cmd": "PrintJSON",
+  "type": "Hint",
+  "receiving": 2,
+  "item": { "item": 301, "location": 801, "player": 4, "flags": 1 },
+  "found": false,
+  "data": [
+    { "text": "[Hint]: " },
+    { "type": "player_id", "text": "2" },
+    { "text": "'s " },
+    { "type": "item_id", "text": "301", "player": 2, "flags": 1 },
+    { "text": " is at " },
+    { "type": "location_id", "text": "801", "player": 4 },
+    { "text": " in " },
+    { "type": "player_id", "text": "4" },
+    { "text": "'s World" },
+    { "text": " at " },
+    { "type": "entrance_name", "text": "Fungal Wastes Entrance" },
+    { "text": ". " },
+    { "type": "hint_status", "text": "(priority)", "hint_status": 30 }
+  ]
+}

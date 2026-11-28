@@ -1,0 +1,8 @@
+{
+  "cmd": "PrintJSON",
+  "type": "Chat",
+  "team": 0,
+  "slot": 3,
+  "message": "anyone have my hookshot?",
+  "data": [{ "text": "Mika: anyone have my hookshot?" }]
+}

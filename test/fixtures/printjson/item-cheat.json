@@ -1,0 +1,17 @@
+{
+  "cmd": "PrintJSON",
+  "type": "ItemCheat",
+  "receiving": 1,
+  "team": 0,
+  "item": { "item": 100, "location": -1, "player": 0, "flags": 0 },
+  "data": [
+    { "type": "player_id", "text": "0" },
+    { "text": " sent " },
+    { "type": "item_id", "text": "100", "player": 1, "flags": 0 },
+    { "text": " to " },
+    { "type": "player_id", "text": "1" },
+    { "text": " (" },
+    { "type": "location_id", "text": "-1", "player": 0 },
+    { "text": ")" }
+  ]
+}

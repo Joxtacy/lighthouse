@@ -1,0 +1,8 @@
+{
+  "cmd": "PrintJSON",
+  "type": "Join",
+  "team": 0,
+  "slot": 3,
+  "tags": ["AP"],
+  "data": [{ "text": "Mika (Team #1) playing A Link to the Past has joined. Client(0.6.8), ['AP']." }]
+}

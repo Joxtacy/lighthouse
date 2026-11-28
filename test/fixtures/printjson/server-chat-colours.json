@@ -1,0 +1,11 @@
+{
+  "cmd": "PrintJSON",
+  "type": "ServerChat",
+  "message": "Room closes at 22:00",
+  "data": [
+    { "type": "color", "color": "red_bg", "text": "[Server]" },
+    { "text": ": " },
+    { "type": "color", "color": "bold", "text": "Room closes at 22:00" },
+    { "type": "player_name", "text": " Mika" }
+  ]
+}

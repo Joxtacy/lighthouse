@@ -1,0 +1,74 @@
+import { NameCache } from "../ap/names.ts";
+import type { ConnectionTiming } from "../ap/slot-connection.ts";
+import { Emitter } from "../emitter.ts";
+import type { NormalisedEvent } from "../feed/normalise.ts";
+import type { Logger } from "../log.ts";
+import type { Profile } from "../profile.ts";
+import { ProfileSession, type SlotStatus } from "./profile-session.ts";
+
+type ManagerEvents = {
+  event: { slug: string; event: NormalisedEvent };
+  status: { slug: string; slots: SlotStatus[] };
+};
+
+export interface ManagerOptions {
+  log: Logger;
+  cache?: NameCache;
+  timing?: ConnectionTiming;
+  dedupeWindowMs?: number;
+}
+
+/** Fields whose change requires reconnecting. Mode and display options apply live. */
+export function needsReconnect(a: Profile, b: Profile): boolean {
+  return a.server !== b.server || a.password !== b.password || JSON.stringify(a.slots) !== JSON.stringify(b.slots);
+}
+
+/** Keeps one ProfileSession per enabled profile. */
+export class SessionManager extends Emitter<ManagerEvents> {
+  private readonly sessions = new Map<string, { session: ProfileSession; unsubscribe: () => void }>();
+  private readonly cache: NameCache;
+
+  constructor(private readonly opts: ManagerOptions) {
+    super();
+    this.cache = opts.cache ?? new NameCache();
+  }
+
+  /** Starts (or restarts) the session for a profile; stops it if the profile is disabled. */
+  apply(profile: Profile) {
+    const current = this.sessions.get(profile.slug);
+    if (!profile.enabled) {
+      this.stop(profile.slug);
+      return;
+    }
+    if (current && !needsReconnect(current.session.profile, profile)) return;
+    this.stop(profile.slug);
+
+    const session = new ProfileSession(profile, {
+      cache: this.cache,
+      log: this.opts.log.child(profile.slug),
+      timing: this.opts.timing,
+      dedupeWindowMs: this.opts.dedupeWindowMs,
+    });
+    const offEvent = session.on("event", (event) => this.emit("event", { slug: profile.slug, event }));
+    const offStatus = session.on("status", (slots) => this.emit("status", { slug: profile.slug, slots }));
+    this.sessions.set(profile.slug, { session, unsubscribe: () => (offEvent(), offStatus()) });
+    session.start();
+  }
+
+  stop(slug: string) {
+    const entry = this.sessions.get(slug);
+    if (!entry) return;
+    this.sessions.delete(slug);
+    entry.session.stop();
+    entry.unsubscribe();
+    this.emit("status", { slug, slots: [] });
+  }
+
+  stopAll() {
+    for (const slug of [...this.sessions.keys()]) this.stop(slug);
+  }
+
+  statuses(slug: string): SlotStatus[] {
+    return this.sessions.get(slug)?.session.statuses() ?? [];
+  }
+}

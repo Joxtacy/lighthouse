@@ -1,0 +1,7 @@
+{
+  "cmd": "PrintJSON",
+  "type": "Collect",
+  "team": 0,
+  "slot": 2,
+  "data": [{ "text": "Jox_Refunct (Team #1) has collected their items from other worlds." }]
+}

@@ -1,0 +1,7 @@
+{
+  "cmd": "PrintJSON",
+  "type": "Goal",
+  "team": 0,
+  "slot": 1,
+  "data": [{ "text": "Jox_Peggle (Team #1) has completed their goal." }]
+}
