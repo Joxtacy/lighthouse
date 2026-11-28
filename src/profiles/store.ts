@@ -4,6 +4,7 @@ import type { Mode, Profile } from "./profile.ts";
 export interface StoredProfile extends Profile {
   createdAt: number;
   updatedAt: number;
+  seedName: string | null; // set by the service from RoomInfo, not by the user
 }
 
 interface Row {
@@ -18,9 +19,10 @@ interface Row {
   enabled: number;
   created_at: number;
   updated_at: number;
+  seed_name: string | null;
 }
 
-const COLUMNS = "slug, name, server, password, slots, mode, font_size, max_entries, enabled, created_at, updated_at";
+const COLUMNS = "slug, name, server, password, slots, mode, font_size, max_entries, enabled, created_at, updated_at, seed_name";
 
 function fromRow(r: Row): StoredProfile {
   return {
@@ -35,6 +37,7 @@ function fromRow(r: Row): StoredProfile {
     enabled: r.enabled === 1,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
+    seedName: r.seed_name,
   };
 }
 
@@ -77,6 +80,7 @@ export class ProfileStore {
          RETURNING ${COLUMNS}`,
       ),
       delete: db.query<unknown, { slug: string }>(`DELETE FROM profiles WHERE slug = $slug`),
+      setSeed: db.query<unknown, { slug: string; seed: string }>(`UPDATE profiles SET seed_name = $seed WHERE slug = $slug`),
     };
   }
 
@@ -105,6 +109,11 @@ export class ProfileStore {
   update(p: Profile): StoredProfile | undefined {
     const row = this.q.update.get({ ...params(p), now: this.now() });
     return row ? fromRow(row) : undefined;
+  }
+
+  /** Records the multiworld seen for the profile. Not a user edit, so updated_at stays. */
+  setSeedName(slug: string, seed: string) {
+    this.q.setSeed.run({ slug, seed });
   }
 
   delete(slug: string): boolean {

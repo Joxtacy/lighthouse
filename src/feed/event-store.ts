@@ -34,6 +34,9 @@ export class EventStore {
         `DELETE FROM events WHERE profile_id = $profile_id AND id < (
            SELECT id FROM events WHERE profile_id = $profile_id ORDER BY id DESC LIMIT 1 OFFSET $offset)`,
       ),
+      clear: db.query<unknown, { slug: string }>(
+        `DELETE FROM events WHERE profile_id = (SELECT id FROM profiles WHERE slug = $slug)`,
+      ),
       recent: db.query<Row, { slug: string; limit: number }>(
         `SELECT e.id, e.ts, e.type, e.involved_slot, e.key, e.parts
          FROM events e JOIN profiles p ON p.id = e.profile_id
@@ -59,6 +62,10 @@ export class EventStore {
   add(slug: string, ev: TimedEvent): NormalisedEvent | null {
     const id = this.insertTx(slug, ev);
     return id === null ? null : { id, ...ev };
+  }
+
+  clear(slug: string) {
+    this.q.clear.run({ slug });
   }
 
   /** The newest `limit` events, oldest first. */

@@ -9,6 +9,7 @@ import { ProfileSession, type SlotStatus } from "./profile-session.ts";
 type ManagerEvents = {
   event: { slug: string; event: TimedEvent };
   status: { slug: string; slots: SlotStatus[] };
+  room: { slug: string; seedName: string };
 };
 
 export interface ManagerOptions {
@@ -51,7 +52,8 @@ export class SessionManager extends Emitter<ManagerEvents> {
     });
     const offEvent = session.on("event", (event) => this.emit("event", { slug: profile.slug, event }));
     const offStatus = session.on("status", (slots) => this.emit("status", { slug: profile.slug, slots }));
-    this.sessions.set(profile.slug, { session, unsubscribe: () => (offEvent(), offStatus()) });
+    const offRoom = session.on("room", ({ seedName }) => this.emit("room", { slug: profile.slug, seedName }));
+    this.sessions.set(profile.slug, { session, unsubscribe: () => (offEvent(), offStatus(), offRoom()) });
     session.start();
   }
 

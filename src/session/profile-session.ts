@@ -30,7 +30,8 @@ export interface SessionDeps {
   dedupeWindowMs?: number;
 }
 
-type SessionEvents = { event: TimedEvent; status: SlotStatus[] };
+/** `room`: the multiworld's seed_name from RoomInfo, emitted when it differs from the last one seen. */
+type SessionEvents = { event: TimedEvent; status: SlotStatus[]; room: { seedName: string } };
 
 /**
  * Everything for one enabled profile: one connection per slot, the shared Room (slot info and
@@ -42,6 +43,7 @@ export class ProfileSession extends Emitter<SessionEvents> implements SlotConnec
   private readonly deduper: Deduper;
   private readonly now: () => number;
   private inflight: Promise<void> | null = null; // one GetDataPackage at a time per session
+  private seedName: string | null = null;
 
   constructor(
     readonly profile: Profile,
@@ -78,6 +80,12 @@ export class ProfileSession extends Emitter<SessionEvents> implements SlotConnec
   // ---------- SlotConnectionHandler ----------
 
   async prepare(conn: SlotConnection, info: RoomInfo): Promise<void> {
+    // Runs synchronously up to the first await, so listeners see the seed before Connect is sent
+    // and therefore before any event from this room.
+    if (info.seed_name && info.seed_name !== this.seedName) {
+      this.seedName = info.seed_name;
+      this.emit("room", { seedName: info.seed_name });
+    }
     // Several connections may get RoomInfo at once; only one fetches, the others wait for it.
     // Bounded so a server that never returns some game can't loop us.
     for (let i = 0; i < 3; i++) {

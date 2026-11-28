@@ -28,6 +28,8 @@ const MIGRATIONS = [
      parts         TEXT    NOT NULL               -- JSON: normalised parts [{text, c?}]
    );
    CREATE INDEX events_by_profile ON events (profile_id, id)`,
+  // seed_name of the multiworld last seen for the profile; a different one clears its history.
+  `ALTER TABLE profiles ADD COLUMN seed_name TEXT`,
 ];
 
 /** Opens (creating if needed) the database and applies pending migrations. Use ":memory:" for tests. */

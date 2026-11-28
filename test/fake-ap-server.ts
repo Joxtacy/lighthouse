@@ -10,6 +10,7 @@ export interface FakeServerOptions {
   slots: Record<number, NetworkSlot>;
   games: Record<string, GameData>;
   dataPackageDelayMs?: number; // simulate a slow download of a large data package
+  seedName?: string; // default "fake-seed"
 }
 
 interface ClientData {
@@ -26,6 +27,8 @@ export interface FakeServer {
   readonly timeline: string[];
   /** Sends a PrintJSON to every authenticated client, or only to the given slots. */
   print(msg: Omit<PrintJSON, "cmd">, toSlots?: number[]): void;
+  /** Changes the seed_name sent in RoomInfo from now on (a new multiworld on the same address). */
+  setSeedName(seed: string): void;
   /** Closes every client socket from the server side. */
   dropAll(): void;
   /** Slot ids of authenticated clients. */
@@ -37,6 +40,7 @@ export function startFakeServer(opts: FakeServerOptions): FakeServer {
   const clients = new Set<ServerWebSocket<ClientData>>();
   const received: FakeServer["received"] = [];
   const timeline: string[] = [];
+  let seedName = opts.seedName ?? "fake-seed";
   const send = (ws: ServerWebSocket<ClientData>, ...packets: object[]) => ws.send(JSON.stringify(packets));
   const slotByName = (name: unknown) =>
     Object.entries(opts.slots).find(([, s]) => s.name === name && s.type !== 2)?.[0];
@@ -59,7 +63,7 @@ export function startFakeServer(opts: FakeServerOptions): FakeServer {
           password: Boolean(opts.password),
           games: Object.keys(opts.games),
           datapackage_checksums: Object.fromEntries(Object.entries(opts.games).map(([g, d]) => [g, d.checksum])),
-          seed_name: "fake-seed",
+          seed_name: seedName,
           time: Date.now() / 1000,
         });
       },
@@ -124,6 +128,9 @@ export function startFakeServer(opts: FakeServerOptions): FakeServer {
         if (toSlots && !toSlots.includes(ws.data.slot)) continue;
         send(ws, { cmd: "PrintJSON", ...msg });
       }
+    },
+    setSeedName(seed) {
+      seedName = seed;
     },
     dropAll() {
       for (const ws of clients) ws.close(1001, "going away");

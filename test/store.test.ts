@@ -29,6 +29,7 @@ describe("ProfileStore", () => {
       enabled: false,
       createdAt: 1000,
       updatedAt: 1000,
+      seedName: null,
     });
     expect(s.get("thursday")).toEqual(created);
     expect(s.list()).toEqual([created]);
@@ -49,6 +50,17 @@ describe("ProfileStore", () => {
     const updated = s.update(sample({ slots: ["A"], server: "example:1" }))!;
     expect(updated).toMatchObject({ slots: ["A"], server: "example:1", createdAt: 1000, updatedAt: 2000 });
     expect(s.update(sample({ slug: "missing" }))).toBeUndefined();
+  });
+
+  test("seed name is recorded without touching updatedAt, and survives updates", () => {
+    let t = 1000;
+    const s = store(() => t);
+    s.create(sample());
+    t = 2000;
+    s.setSeedName("thursday", "seed-A");
+    expect(s.get("thursday")).toMatchObject({ seedName: "seed-A", updatedAt: 1000 });
+    s.update(sample({ fontSize: 20 }));
+    expect(s.get("thursday")!.seedName).toBe("seed-A");
   });
 
   test("delete", () => {

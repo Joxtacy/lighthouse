@@ -24,7 +24,24 @@ export class ProfileService {
     private readonly manager: SessionManager,
     private readonly hub: FeedHub,
     private readonly log: Logger,
-  ) {}
+  ) {
+    manager.on("room", ({ slug, seedName }) => this.roomSeen(slug, seedName));
+  }
+
+  /**
+   * A profile reused for a new multiworld shouldn't start with the previous one's feed: when the
+   * room's seed_name differs from the one stored, clear the history. The first seed seen for a profile
+   * clears nothing (the existing history can't be attributed).
+   */
+  private roomSeen(slug: string, seedName: string) {
+    const p = this.store.get(slug);
+    if (!p || p.seedName === seedName) return;
+    if (p.seedName !== null) {
+      this.hub.clearHistory(slug);
+      this.log.info("new multiworld, history cleared", { slug, seedName });
+    }
+    this.store.setSeedName(slug, seedName);
+  }
 
   /** Starts sessions for all enabled profiles. */
   startAll() {

@@ -124,3 +124,69 @@ describe("history across restarts", () => {
     }
   });
 });
+
+describe("a new multiworld on the same profile", () => {
+  test("clears the history when the seed changes, not on a plain reconnect", async () => {
+    const fake = startFakeServer({ slots: SLOTS, games: GAMES, seedName: "seed-A" });
+    const timing: ConnectionTiming = { backoffBaseMs: 20, backoffMaxMs: 100, refusedRetryMs: 5000, handshakeTimeoutMs: 1000, dataPackageTimeoutMs: 1000 };
+    const svc = startService({ db: openDatabase(":memory:"), port: 0, timing, logEvents: false });
+    const waitFor = async (cond: () => boolean, what: string) => {
+      const deadline = Date.now() + 3000;
+      while (!cond()) {
+        if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+        await Bun.sleep(10);
+      }
+    };
+    const online = () => svc.manager.statuses("p").every((s) => s.state === "online");
+    const history = () => svc.hub.snapshot("p")!.events;
+    const send = async (name: string) => {
+      const { cmd: _, ...msg } = await fixture(name);
+      fake.print(msg);
+    };
+    try {
+      svc.profiles.create({ slug: "p", server: fake.address, slots: ["Jox_Peggle", "Jox_Refunct"] });
+      await waitFor(online, "online");
+      expect(svc.profiles.get("p").seedName).toBe("seed-A");
+      await send("chat-other");
+      await send("hint");
+      await waitFor(() => history().length === 2, "two stored events");
+
+      // same multiworld: reconnecting keeps the history
+      fake.dropAll();
+      await waitFor(() => !online(), "offline");
+      await waitFor(online, "online again");
+      expect(history()).toHaveLength(2);
+
+      // an open overlay
+      const messages: { type: string; data: Snapshot }[] = [];
+      const ac = new AbortController();
+      (async () => {
+        const res = await fetch(`${svc.url}/api/profiles/p/stream`, { signal: ac.signal });
+        let buf = "";
+        for await (const chunk of res.body!) {
+          buf += new TextDecoder().decode(chunk);
+          for (const m of buf.matchAll(/event: (\w+)\ndata: (.*)\n\n/g)) messages.push({ type: m[1]!, data: JSON.parse(m[2]!) });
+          buf = buf.slice(buf.lastIndexOf("\n\n") + 2);
+        }
+      })().catch(() => {});
+      await waitFor(() => messages.length >= 1, "first snapshot");
+      expect(messages[0]!.data.events).toHaveLength(2);
+
+      // a new multiworld behind the same address
+      fake.setSeedName("seed-B");
+      fake.dropAll();
+      await waitFor(() => messages.filter((m) => m.type === "snapshot").length === 2, "fresh snapshot");
+      expect(messages.filter((m) => m.type === "snapshot")[1]!.data.events).toEqual([]);
+      expect(history()).toEqual([]);
+      await waitFor(online, "online in the new room");
+      expect(svc.profiles.get("p").seedName).toBe("seed-B");
+
+      await send("chat-mine");
+      await waitFor(() => history().length === 1, "new event stored");
+      ac.abort();
+    } finally {
+      svc.stop();
+      fake.stop();
+    }
+  });
+});

@@ -109,6 +109,13 @@ export class FeedHub extends Emitter<{ event: { slug: string; event: NormalisedE
     this.broadcast(profile.slug, { type: "config", data: overlayConfig(profile) });
   }
 
+  /** Deletes a profile's history and sends open overlays a fresh (empty) snapshot. */
+  clearHistory(slug: string) {
+    this.events.clear(slug);
+    const snapshot = this.snapshot(slug);
+    if (snapshot) this.broadcast(slug, { type: "snapshot", data: snapshot });
+  }
+
   /** Call after a profile is deleted (its events go with it, ON DELETE CASCADE): ends its streams. */
   removeProfile(slug: string) {
     const subs = this.subscribers.get(slug);
