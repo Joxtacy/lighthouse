@@ -340,6 +340,64 @@ For each profile:
 
 The README documents StreamController command actions with `curl` for `timer/toggle` and `timer/reset`, like the mode endpoints.
 
+## Progress overlay and room URL
+
+Added after the run timer. A progress panel: checks done out of the total, and games finished, e.g. `12.7% (375/2942)` with `0/6 games finished` underneath.
+
+### Where the numbers come from (checked against `MultiServer.py` and `WebHostLib` at `8d0b720`)
+
+- **Games finished:** exact on any server.
+  - The player slots come from `slot_info`, counting type `player` only, not groups or spectators.
+  - Their status comes from the `_read_client_status_*` keys read on each connect, kept current by `Goal` messages.
+- **Checks: the game protocol only reports the connected slot's own locations.**
+  - `Connected.checked_locations` and `missing_locations`, plus `RoomUpdate.checked_locations` deltas.
+  - The only source for other players is the `!status` command. Every `!command` is echoed to all players as chat, so polling it is not an option.
+- **The web host API** (archipelago.gg, or any self-hosted WebHost) has the rest:
+  - `GET /api/room_status/<room>`: `tracker` id and `last_port`, among others.
+  - `GET /api/tracker/<tracker>`: per-player checked location lists (`player_checks_done`), `total_checks_done` and `player_status`. Cached server-side for 60 s.
+  - `GET /api/static_tracker/<tracker>`: per-player `player_locations_total`. Cached for 300 s.
+- **Live updates between polls:** every location check produces an `ItemSend` message to every client on the team (`register_location_checks` → `broadcast_team`). Its `item.player` is the finder and `item.location` the location. The service adds these to per-slot sets of location ids, so counts update instantly and are never counted twice.
+
+### Behaviour
+
+- **New optional profile field `roomUrl`**, e.g. `https://archipelago.gg/room/<id>`.
+  - **With it:** totals are fetched once per multiworld (again on a seed change). Checked lists are polled every 60 s while the profile is enabled. Live `ItemSend` checks are merged in between. Scope: the whole multiworld, our team only.
+  - **Without it:** checks cover the profile's own slots, exact from `Connected` plus live updates. The overlay labels this "my slots", unless those slots are every player slot in the room (typical for solo play on localhost).
+  - Games finished works either way.
+- **Room URL and ports:** when `roomUrl` is set, each connection attempt asks `room_status` for `last_port` and connects to `<room host>:<last_port>`. The `server` field is then optional and ignored. This handles archipelago.gg rooms that wake up on a new port.
+  - A failed attempt clears the cached lookup, so the next attempt gets the fresh port.
+- **Waking rooms:** only `GET /room/<id>` (the room page) wakes a sleeping room (`WebHostLib/misc.py` `host_room`); `room_status` doesn't.
+  - Our TextOnly connections don't count as activity: only location checks do (`client_activity_timers`). So rooms still sleep normally.
+  - The service never wakes rooms by itself, because that would spin up every enabled profile's idle room repeatedly. The admin page has an explicit **Wake room** button (`POST /api/profiles/:slug/wake`), which requests the room page.
+
+### Overlay, API, admin
+
+- **Page:** `/overlay/:slug/progress`, a separate OBS source.
+  - Styled like the feed: a translucent ocean panel and Atkinson Hyperlegible.
+  - A bar in the profile's `progressColor` (default teal `#7fc1c6`), with `12.7% (375/2942)` on it and `0/6 games finished` below.
+  - Scales to the source like the timer. If checks are unknown, only the games line shows.
+- **Stream:** `progress` messages over the existing SSE stream, sent only when the numbers change and throttled to at most one every 250 ms (a release can mean hundreds of checks at once). Included in the snapshot.
+- **Progress JSON:** `{ checksDone, checksTotal, gamesDone, gamesTotal, scope: "room" | "mine" | null }`.
+  - `scope` is `null` when checks are unknown.
+  - Also included in `GET /api/profiles`.
+- **New profile fields:** `roomUrl`, `progressColor`. Migration 5 adds `profiles.room_url` and `profiles.progress_color`.
+- **Admin page:**
+  - A room URL field in the form.
+  - A progress summary per profile.
+  - A colour picker for the bar.
+  - Copy progress overlay URL.
+  - Wake room (when a room URL is set).
+
+### Tests
+
+- A fake WebHost (`room_status`, `tracker`, `static_tracker`, room page) next to the fake Archipelago server.
+- Port resolution, including a port change.
+- Totals from the static tracker.
+- Done counts from the tracker merged with live `ItemSend`s without double counting.
+- The no-room-URL mode, from `Connected` location lists.
+- Games finished.
+- A seed change resets the progress.
+
 ## Working agreements
 
 - The repo uses **jj** (colocated with git). Use `jj` for version control: `jj describe -m "…"` then `jj new` at milestone boundaries, `jj st` / `jj log` to inspect. Don't push and don't create bookmarks; I'll handle publishing.
