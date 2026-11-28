@@ -1,3 +1,4 @@
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { FeedHub, ProfileSource } from "../feed/hub.ts";
 import type { Logger } from "../log.ts";
@@ -13,6 +14,13 @@ const STATIC: Record<string, string> = {
   "/static/overlay.js": "overlay.js",
   "/static/admin.css": "admin.css",
   "/static/admin.js": "admin.js",
+  "/static/fonts.css": "fonts.css",
+  "/static/fonts/OFL.txt": "fonts/OFL.txt",
+  ...Object.fromEntries(
+    readdirSync(join(PUBLIC_DIR, "fonts"))
+      .filter((f) => f.endsWith(".woff2"))
+      .map((f) => [`/static/fonts/${f}`, `fonts/${f}`]),
+  ),
 };
 
 const NO_CACHE = { "Cache-Control": "no-cache" };

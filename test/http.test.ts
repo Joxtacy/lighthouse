@@ -150,6 +150,7 @@ describe("routes", () => {
     const html = await ok.text();
     expect(html).toContain("/static/overlay.js");
     expect(html).not.toContain(PASSWORD);
+    expect(html).not.toContain("googleapis"); // no external requests from the overlay
     expect((await fetch(service.url + "/overlay/nope")).status).toBe(404);
     expect((await fetch(service.url + "/api/profiles/nope/stream")).status).toBe(404);
   });
@@ -162,5 +163,9 @@ describe("routes", () => {
     expect(await (await fetch(service.url + "/healthz")).json()).toEqual({ ok: true });
     expect((await fetch(service.url + "/static/../src/main.ts")).status).toBe(404);
     expect((await fetch(service.url + "/static/overlay.html")).status).toBe(404);
+    expect((await fetch(service.url + "/static/fonts.css")).status).toBe(200);
+    const font = await fetch(service.url + "/static/fonts/atkinson-hyperlegible-400-latin.woff2");
+    expect(font.status).toBe(200);
+    expect(font.headers.get("content-type")).toBe("font/woff2");
   });
 });

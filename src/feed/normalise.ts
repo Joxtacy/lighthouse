@@ -115,9 +115,17 @@ export function involvedSlot(msg: PrintJSON, r: Resolver): number | null {
   return null;
 }
 
-/** Turns a PrintJSON packet into an overlay event, or null for types the feed doesn't show. */
+/**
+ * Player commands ("!hint …", "!countdown 3"): the server echoes every one of them to everyone as a Chat
+ * message (ClientMessageProcessor.__call__). They're noise on stream, so the feed hides them.
+ */
+export function isPlayerCommand(msg: PrintJSON): boolean {
+  return msg.type === "Chat" && typeof msg.message === "string" && msg.message.trimStart().startsWith("!");
+}
+
+/** Turns a PrintJSON packet into an overlay event, or null for messages the feed doesn't show. */
 export function normalise(msg: PrintJSON, r: Resolver): EventBody | null {
-  if (!msg.type || !SHOWN_TYPES.has(msg.type)) return null;
+  if (!msg.type || !SHOWN_TYPES.has(msg.type) || isPlayerCommand(msg)) return null;
   const key =
     msg.type === "ItemSend" &&
     msg.receiving != null &&

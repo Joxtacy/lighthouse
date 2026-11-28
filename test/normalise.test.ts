@@ -123,8 +123,11 @@ describe("normalise", () => {
     expect(normalise(await fixture("chat-other"), room)!.involvedSlot).toBeNull();
   });
 
-  test("!commands typed by players arrive as Chat and are shown", async () => {
-    expect(normalise(await fixture("chat-command"), room)).toMatchObject({ type: "Chat", parts: [{ text: "Jox_Refunct: !countdown 3" }] });
+  test("!commands typed by players arrive as Chat and are hidden", async () => {
+    expect(normalise(await fixture("chat-command"), room)).toBeNull();
+    // Only the raw message decides: a chat that merely mentions a command is shown.
+    const chat = await fixture("chat-mine");
+    expect(normalise({ ...chat, message: "try !hint" }, room)).not.toBeNull();
   });
 
   test("ServerChat is plain text", async () => {
