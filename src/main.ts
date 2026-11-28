@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { loadConfig } from "./config.ts";
 import { openDatabase } from "./db.ts";
 import { formatEvent } from "./feed/format.ts";
+import { EventStore } from "./feed/event-store.ts";
 import { FeedHub } from "./feed/hub.ts";
 import { startHttp } from "./http/server.ts";
 import { createLogger, setLogLevel, type Logger } from "./log.ts";
@@ -15,6 +16,7 @@ export interface ServiceOptions extends Partial<ManagerOptions> {
   log?: Logger;
   logEvents?: boolean;
   adminToken?: string;
+  historySize?: number;
 }
 
 export interface Service {
@@ -29,7 +31,7 @@ export function startService(opts: ServiceOptions): Service {
   const log = opts.log ?? createLogger();
   const store = new ProfileStore(opts.db);
   const manager = new SessionManager({ ...opts, log });
-  const hub = new FeedHub(manager, store);
+  const hub = new FeedHub(manager, store, new EventStore(opts.db, opts.historySize), log);
   const profiles = new ProfileService(store, manager, hub, log);
   if (opts.logEvents ?? true) {
     const colour = process.stdout.isTTY ?? false;
@@ -68,7 +70,7 @@ if (import.meta.main) {
   try {
     const db = openDatabase(config.dbPath);
     log.info("database ready", { path: config.dbPath });
-    const service = startService({ db, port: config.port, log, logEvents: config.logEvents, adminToken: config.adminToken });
+    const service = startService({ db, port: config.port, log, logEvents: config.logEvents, adminToken: config.adminToken, historySize: config.historySize });
     log.info(`admin: ${service.url}/`);
     stopOnSignals(service, log, db);
   } catch (err) {

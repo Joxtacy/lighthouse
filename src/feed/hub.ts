@@ -1,7 +1,9 @@
 import { Emitter } from "../emitter.ts";
 import type { Mode, Profile } from "../profiles/profile.ts";
 import type { SlotStatus } from "../session/profile-session.ts";
+import type { Logger } from "../log.ts";
 import type { SessionManager } from "../session/manager.ts";
+import type { EventStore } from "./event-store.ts";
 import type { NormalisedEvent } from "./normalise.ts";
 
 /** Marker colours for my slots, in profile order (from the prototype). */
@@ -48,26 +50,29 @@ export interface Subscriber {
 }
 
 /**
- * Per-profile recent history and fan-out to overlay subscribers. Assigns event ids.
- * History is in memory for now; milestone 5 persists it to SQLite.
+ * Stores each profile's events (the store assigns ids and keeps recent history) and fans them out
+ * to overlay subscribers.
  */
 export class FeedHub extends Emitter<{ event: { slug: string; event: NormalisedEvent } }> {
-  private readonly history = new Map<string, NormalisedEvent[]>();
   private readonly subscribers = new Map<string, Set<Subscriber>>();
-  private nextId = 1;
 
   constructor(
     private readonly manager: SessionManager,
     private readonly profiles: ProfileSource,
-    private readonly historySize = 200,
+    private readonly events: EventStore,
+    private readonly log: Logger,
   ) {
     super();
     manager.on("event", ({ slug, event }) => {
-      const ev: NormalisedEvent = { id: this.nextId++, ...event };
-      const list = this.history.get(slug) ?? [];
-      list.push(ev);
-      if (list.length > this.historySize) list.splice(0, list.length - this.historySize);
-      this.history.set(slug, list);
+      let ev: NormalisedEvent | null;
+      try {
+        ev = this.events.add(slug, event);
+        if (!ev) return; // profile deleted meanwhile
+      } catch (err) {
+        // Still show it live; it just won't be in the history. id 0 = not stored.
+        this.log.error("could not store event", { slug, error: String(err) });
+        ev = { id: 0, ...event };
+      }
       this.emit("event", { slug, event: ev });
       this.broadcast(slug, { type: "event", data: ev });
     });
@@ -96,7 +101,7 @@ export class FeedHub extends Emitter<{ event: { slug: string; event: NormalisedE
   snapshot(slug: string): Snapshot | null {
     const profile = this.profiles.get(slug);
     if (!profile) return null;
-    return { config: overlayConfig(profile), slots: this.legend(slug), events: [...(this.history.get(slug) ?? [])] };
+    return { config: overlayConfig(profile), slots: this.legend(slug), events: this.events.recent(slug) };
   }
 
   /** Call after a profile's display settings (name, mode, font size, max entries) change. */
@@ -104,9 +109,8 @@ export class FeedHub extends Emitter<{ event: { slug: string; event: NormalisedE
     this.broadcast(profile.slug, { type: "config", data: overlayConfig(profile) });
   }
 
-  /** Call after a profile is deleted: drops its history and ends its streams. */
+  /** Call after a profile is deleted (its events go with it, ON DELETE CASCADE): ends its streams. */
   removeProfile(slug: string) {
-    this.history.delete(slug);
     const subs = this.subscribers.get(slug);
     this.subscribers.delete(slug);
     for (const sub of subs ?? []) sub.close();
