@@ -3,6 +3,7 @@ import type { Logger } from "../log.ts";
 import type { SessionManager } from "../session/manager.ts";
 import { parseProfile, ValidationError, type Mode, type Profile } from "./profile.ts";
 import type { ProfileStore, StoredProfile } from "./store.ts";
+import type { TimerService, TimerView } from "../timer/service.ts";
 
 export class NotFoundError extends Error {}
 
@@ -11,7 +12,9 @@ export interface AdminProfile extends Omit<StoredProfile, "password"> {
   password?: string;
   hasPassword: boolean;
   overlayPath: string;
+  timerOverlayPath: string;
   slotStatus: LegendSlot[];
+  timer: TimerView;
 }
 
 /**
@@ -23,6 +26,7 @@ export class ProfileService {
     private readonly store: ProfileStore,
     private readonly manager: SessionManager,
     private readonly hub: FeedHub,
+    private readonly timers: TimerService,
     private readonly log: Logger,
   ) {
     manager.on("room", ({ slug, seedName }) => this.roomSeen(slug, seedName));
@@ -74,7 +78,12 @@ export class ProfileService {
     const body = input as Record<string, unknown>;
     if (body.slug !== undefined && body.slug !== slug) throw new ValidationError("slug can't be changed");
     const { createdAt: _c, updatedAt: _u, ...base } = current;
-    const next = parseProfile({ ...base, ...body, slug, password: body.password ?? current.password });
+    // Timer colours may be sent partially; the rest keep their current values.
+    const timerColors =
+      typeof body.timerColors === "object" && body.timerColors !== null && !Array.isArray(body.timerColors)
+        ? { ...current.timerColors, ...body.timerColors }
+        : (body.timerColors ?? current.timerColors);
+    const next = parseProfile({ ...base, ...body, slug, password: body.password ?? current.password, timerColors });
     return this.save(current, next);
   }
 
@@ -120,7 +129,9 @@ export class ProfileService {
       ...(withPassword ? { password } : {}),
       hasPassword: password !== "",
       overlayPath: `/overlay/${p.slug}`,
+      timerOverlayPath: `/overlay/${p.slug}/timer`,
       slotStatus: this.hub.legend(p.slug),
+      timer: this.timers.view(p.slug),
     };
   }
 }

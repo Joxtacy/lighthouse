@@ -112,7 +112,7 @@ describe("profile API", () => {
     const res = await call("PUT", "/api/profiles/thursday", { fontSize: 24, mode: "mine", name: "Thu" });
     expect(res.status).toBe(200);
     await waitFor(() => s.messages.some((m) => m.type === "config"), "config message");
-    expect(s.messages.find((m) => m.type === "config")!.data).toEqual({ slug: "thursday", name: "Thu", mode: "mine", fontSize: 24, maxEntries: 30 });
+    expect(s.messages.find((m) => m.type === "config")!.data).toMatchObject({ slug: "thursday", name: "Thu", mode: "mine", fontSize: 24, maxEntries: 30 });
     expect(connects()).toBe(before);
     // omitted password is kept
     expect((await call("GET", "/api/profiles/thursday")).body.password).toBe(PASSWORD);

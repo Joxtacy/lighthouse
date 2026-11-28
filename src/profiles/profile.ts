@@ -1,3 +1,5 @@
+import { FINISH_WHEN, type FinishWhen } from "../timer/timer.ts";
+
 export type Mode = "all" | "mine";
 export const MODES: readonly Mode[] = ["all", "mine"];
 
@@ -12,7 +14,18 @@ export interface Profile {
   fontSize: number;
   maxEntries: number;
   enabled: boolean;
+  timerFinishWhen: FinishWhen;
+  timerColors: TimerColors;
 }
+
+export interface TimerColors {
+  idle: string;
+  running: string;
+  paused: string;
+  finished: string;
+}
+
+export const TIMER_COLOR_DEFAULTS: TimerColors = { idle: "#8fa3ad", running: "#8fd694", paused: "#8fa3ad", finished: "#8fc9f0" };
 
 export const PROFILE_DEFAULTS = { password: "", mode: "all", fontSize: 18, maxEntries: 30, enabled: true } as const;
 export const MAX_SLOTS = 16;
@@ -71,6 +84,21 @@ export function parseProfile(input: unknown): Profile {
   const enabled = o.enabled ?? PROFILE_DEFAULTS.enabled;
   if (typeof enabled !== "boolean") throw new ValidationError("enabled must be true or false");
 
+  const timerFinishWhen = o.timerFinishWhen ?? "all";
+  if (!FINISH_WHEN.includes(timerFinishWhen as FinishWhen)) {
+    throw new ValidationError('timerFinishWhen must be "all", "any" or "everyone"');
+  }
+  const rawColors = o.timerColors ?? {};
+  if (typeof rawColors !== "object" || rawColors === null || Array.isArray(rawColors)) {
+    throw new ValidationError("timerColors must be an object");
+  }
+  const timerColors = { ...TIMER_COLOR_DEFAULTS };
+  for (const [k, v] of Object.entries(rawColors)) {
+    if (!(k in TIMER_COLOR_DEFAULTS)) throw new ValidationError(`timerColors.${k} is not a timer state`);
+    if (typeof v !== "string" || !/^#[0-9a-fA-F]{6}$/.test(v)) throw new ValidationError(`timerColors.${k} must be a colour like #8fd694`);
+    timerColors[k as keyof TimerColors] = v.toLowerCase();
+  }
+
   return {
     slug,
     name: text("name", { max: 80 }) || slug,
@@ -81,5 +109,7 @@ export function parseProfile(input: unknown): Profile {
     fontSize: int("fontSize", PROFILE_DEFAULTS.fontSize, 10, 40),
     maxEntries: int("maxEntries", PROFILE_DEFAULTS.maxEntries, 5, 200),
     enabled,
+    timerFinishWhen: timerFinishWhen as FinishWhen,
+    timerColors,
   };
 }

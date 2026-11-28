@@ -1,5 +1,6 @@
 import { Emitter } from "../emitter.ts";
-import type { Mode, Profile } from "../profiles/profile.ts";
+import type { Mode, Profile, TimerColors } from "../profiles/profile.ts";
+import type { TimerView } from "../timer/service.ts";
 import type { SlotStatus } from "../session/profile-session.ts";
 import type { Logger } from "../log.ts";
 import type { SessionManager } from "../session/manager.ts";
@@ -16,6 +17,7 @@ export interface OverlayConfig {
   mode: Mode;
   fontSize: number;
   maxEntries: number;
+  timerColors: TimerColors;
 }
 
 export interface LegendSlot extends SlotStatus {
@@ -25,7 +27,9 @@ export interface LegendSlot extends SlotStatus {
 export interface Snapshot {
   config: OverlayConfig;
   slots: LegendSlot[];
-  events: NormalisedEvent[]; // oldest first
+  events: NormalisedEvent[]; // oldest first; empty for subscribers that asked for no events
+  timer: TimerView | null;
+  serverTime: number; // ms; lets the overlay correct for clock offset
 }
 
 /** One SSE message: `type` is the SSE event name. */
@@ -33,17 +37,20 @@ export type FeedMessage =
   | { type: "snapshot"; data: Snapshot }
   | { type: "event"; data: NormalisedEvent }
   | { type: "config"; data: OverlayConfig }
-  | { type: "status"; data: { slots: LegendSlot[] } };
+  | { type: "status"; data: { slots: LegendSlot[] } }
+  | { type: "timer"; data: TimerView };
 
 export interface ProfileSource {
   get(slug: string): Profile | undefined;
 }
 
 export function overlayConfig(p: Profile): OverlayConfig {
-  return { slug: p.slug, name: p.name, mode: p.mode, fontSize: p.fontSize, maxEntries: p.maxEntries };
+  return { slug: p.slug, name: p.name, mode: p.mode, fontSize: p.fontSize, maxEntries: p.maxEntries, timerColors: p.timerColors };
 }
 
 export interface Subscriber {
+  /** false: no feed history in the snapshot and no `event` messages (the timer overlay). Default true. */
+  events?: boolean;
   send(msg: FeedMessage): void;
   /** The profile was deleted; end the stream. */
   close(): void;
@@ -55,6 +62,7 @@ export interface Subscriber {
  */
 export class FeedHub extends Emitter<{ event: { slug: string; event: NormalisedEvent } }> {
   private readonly subscribers = new Map<string, Set<Subscriber>>();
+  private timerSource: (slug: string) => TimerView | null = () => null;
 
   constructor(
     private readonly manager: SessionManager,
@@ -86,7 +94,7 @@ export class FeedHub extends Emitter<{ event: { slug: string; event: NormalisedE
 
   /** Sends a snapshot, then live messages. Returns null for an unknown profile, else an unsubscribe function. */
   subscribe(slug: string, sub: Subscriber): (() => void) | null {
-    const snapshot = this.snapshot(slug);
+    const snapshot = this.snapshot(slug, sub.events !== false);
     if (!snapshot) return null;
     sub.send({ type: "snapshot", data: snapshot });
     const set = this.subscribers.get(slug) ?? new Set();
@@ -98,10 +106,24 @@ export class FeedHub extends Emitter<{ event: { slug: string; event: NormalisedE
     };
   }
 
-  snapshot(slug: string): Snapshot | null {
+  snapshot(slug: string, withEvents = true): Snapshot | null {
     const profile = this.profiles.get(slug);
     if (!profile) return null;
-    return { config: overlayConfig(profile), slots: this.legend(slug), events: this.events.recent(slug) };
+    return {
+      config: overlayConfig(profile),
+      slots: this.legend(slug),
+      events: withEvents ? this.events.recent(slug) : [],
+      timer: this.timerSource(slug),
+      serverTime: Date.now(),
+    };
+  }
+
+  setTimerSource(fn: (slug: string) => TimerView | null) {
+    this.timerSource = fn;
+  }
+
+  timerChanged(slug: string, timer: TimerView) {
+    this.broadcast(slug, { type: "timer", data: timer });
   }
 
   /** Call after a profile's display settings (name, mode, font size, max entries) change. */
@@ -112,8 +134,10 @@ export class FeedHub extends Emitter<{ event: { slug: string; event: NormalisedE
   /** Deletes a profile's history and sends open overlays a fresh (empty) snapshot. */
   clearHistory(slug: string) {
     this.events.clear(slug);
-    const snapshot = this.snapshot(slug);
-    if (snapshot) this.broadcast(slug, { type: "snapshot", data: snapshot });
+    for (const sub of this.subscribers.get(slug) ?? []) {
+      const snapshot = this.snapshot(slug, sub.events !== false);
+      if (snapshot) sub.send({ type: "snapshot", data: snapshot });
+    }
   }
 
   /** Call after a profile is deleted (its events go with it, ON DELETE CASCADE): ends its streams. */
@@ -139,6 +163,9 @@ export class FeedHub extends Emitter<{ event: { slug: string; event: NormalisedE
   }
 
   private broadcast(slug: string, msg: FeedMessage) {
-    for (const sub of this.subscribers.get(slug) ?? []) sub.send(msg);
+    for (const sub of this.subscribers.get(slug) ?? []) {
+      if (msg.type === "event" && sub.events === false) continue;
+      sub.send(msg);
+    }
   }
 }

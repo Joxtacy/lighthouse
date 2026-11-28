@@ -9,6 +9,8 @@ import { createLogger, setLogLevel, type Logger } from "./log.ts";
 import { ProfileService } from "./profiles/service.ts";
 import { ProfileStore } from "./profiles/store.ts";
 import { SessionManager, type ManagerOptions } from "./session/manager.ts";
+import { TimerService } from "./timer/service.ts";
+import { TimerStore } from "./timer/store.ts";
 
 export interface ServiceOptions extends Partial<ManagerOptions> {
   db: Database;
@@ -23,6 +25,7 @@ export interface Service {
   manager: SessionManager;
   hub: FeedHub;
   profiles: ProfileService;
+  timers: TimerService;
   url: string;
   stop(): void;
 }
@@ -32,18 +35,20 @@ export function startService(opts: ServiceOptions): Service {
   const store = new ProfileStore(opts.db);
   const manager = new SessionManager({ ...opts, log });
   const hub = new FeedHub(manager, store, new EventStore(opts.db, opts.historySize), log);
-  const profiles = new ProfileService(store, manager, hub, log);
+  const timers = new TimerService(new TimerStore(opts.db), store, manager, hub, log);
+  const profiles = new ProfileService(store, manager, hub, timers, log);
   if (opts.logEvents ?? true) {
     const colour = process.stdout.isTTY ?? false;
     hub.on("event", ({ slug, event }) => console.log(formatEvent(slug, event, colour)));
   }
-  const http = startHttp({ port: opts.port, hub, profiles: store, service: profiles, log, adminToken: opts.adminToken });
+  const http = startHttp({ port: opts.port, hub, profiles: store, service: profiles, timers, log, adminToken: opts.adminToken });
   log.info(opts.adminToken ? "admin token required for changes" : "no ADMIN_TOKEN set: anyone on the network can change profiles");
   profiles.startAll();
   return {
     manager,
     hub,
     profiles,
+    timers,
     url: `http://localhost:${http.port}`,
     stop() {
       manager.stopAll();

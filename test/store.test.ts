@@ -17,6 +17,10 @@ describe("ProfileStore", () => {
   test("create, get and list round-trip every field", () => {
     const s = store();
     const created = s.create(sample({ password: " p w ", mode: "mine", fontSize: 22, maxEntries: 40, enabled: false }));
+    const custom = s.create(sample({ slug: "custom", timerFinishWhen: "any", timerColors: { finished: "#123456" } }));
+    expect(s.get("custom")).toEqual(custom);
+    expect(custom.timerColors.finished).toBe("#123456");
+    s.delete("custom");
     expect(created).toEqual({
       slug: "thursday",
       name: "Thursday sync",
@@ -30,6 +34,8 @@ describe("ProfileStore", () => {
       createdAt: 1000,
       updatedAt: 1000,
       seedName: null,
+      timerFinishWhen: "all",
+      timerColors: { idle: "#8fa3ad", running: "#8fd694", paused: "#8fa3ad", finished: "#8fc9f0" },
     });
     expect(s.get("thursday")).toEqual(created);
     expect(s.list()).toEqual([created]);
@@ -105,7 +111,19 @@ describe("parseProfile", () => {
     expect(parseProfile({ slug: "ok", server: " s:1 ", slots: ["a", " a ", "", "b"] })).toEqual({
       slug: "ok", name: "ok", server: "s:1", password: "", slots: ["a", "b"],
       mode: "all", fontSize: 18, maxEntries: 30, enabled: true,
+      timerFinishWhen: "all",
+      timerColors: { idle: "#8fa3ad", running: "#8fd694", paused: "#8fa3ad", finished: "#8fc9f0" },
     });
+  });
+
+  test("timer settings: partial colours merge with defaults, are normalised, and are validated", () => {
+    const p = parseProfile({ slug: "ok", server: "s:1", slots: ["a"], timerFinishWhen: "everyone", timerColors: { running: "#00FF00" } });
+    expect(p.timerFinishWhen).toBe("everyone");
+    expect(p.timerColors).toEqual({ idle: "#8fa3ad", running: "#00ff00", paused: "#8fa3ad", finished: "#8fc9f0" });
+    bad({ timerFinishWhen: "most" }, /timerFinishWhen must be/);
+    bad({ timerColors: { running: "green" } }, /must be a colour/);
+    bad({ timerColors: { late: "#000000" } }, /not a timer state/);
+    bad({ timerColors: "#000000" }, /must be an object/);
   });
 
   test("rejects bad input with readable messages", () => {

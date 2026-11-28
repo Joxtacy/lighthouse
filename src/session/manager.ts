@@ -4,12 +4,14 @@ import { Emitter } from "../emitter.ts";
 import type { TimedEvent } from "../feed/normalise.ts";
 import type { Logger } from "../log.ts";
 import type { Profile } from "../profiles/profile.ts";
-import { ProfileSession, type SlotStatus } from "./profile-session.ts";
+import { ProfileSession, type SessionEvents, type SlotStatus } from "./profile-session.ts";
 
 type ManagerEvents = {
   event: { slug: string; event: TimedEvent };
   status: { slug: string; slots: SlotStatus[] };
   room: { slug: string; seedName: string };
+  goal: { slug: string } & SessionEvents["goal"];
+  teamDone: { slug: string } & SessionEvents["teamDone"];
 };
 
 export interface ManagerOptions {
@@ -53,7 +55,12 @@ export class SessionManager extends Emitter<ManagerEvents> {
     const offEvent = session.on("event", (event) => this.emit("event", { slug: profile.slug, event }));
     const offStatus = session.on("status", (slots) => this.emit("status", { slug: profile.slug, slots }));
     const offRoom = session.on("room", ({ seedName }) => this.emit("room", { slug: profile.slug, seedName }));
-    this.sessions.set(profile.slug, { session, unsubscribe: () => (offEvent(), offStatus(), offRoom()) });
+    const offGoal = session.on("goal", (g) => this.emit("goal", { slug: profile.slug, ...g }));
+    const offTeam = session.on("teamDone", (d) => this.emit("teamDone", { slug: profile.slug, ...d }));
+    this.sessions.set(profile.slug, {
+      session,
+      unsubscribe: () => (offEvent(), offStatus(), offRoom(), offGoal(), offTeam()),
+    });
     session.start();
   }
 
@@ -68,6 +75,11 @@ export class SessionManager extends Emitter<ManagerEvents> {
 
   stopAll() {
     for (const slug of [...this.sessions.keys()]) this.stop(slug);
+  }
+
+  /** Known goal state for a profile's running session (empty when not running). */
+  goalState(slug: string): { goaledSlots: string[]; teamDone: boolean } {
+    return this.sessions.get(slug)?.session.goalState() ?? { goaledSlots: [], teamDone: false };
   }
 
   statuses(slug: string): SlotStatus[] {

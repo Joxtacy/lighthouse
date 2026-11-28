@@ -27,6 +27,13 @@ export interface FakeServer {
   readonly timeline: string[];
   /** Sends a PrintJSON to every authenticated client, or only to the given slots. */
   print(msg: Omit<PrintJSON, "cmd">, toSlots?: number[]): void;
+  /**
+   * A slot reaches its goal, as MultiServer.update_client_status does it: status 30, a Goal message to
+   * every client, then (if every player slot is now at goal) the untyped "Team #1 has completed…" message.
+   */
+  goal(slot: number): void;
+  /** Sets a slot's ClientStatus silently (e.g. a goal reached while our service was down). */
+  setStatus(slot: number, status: number): void;
   /** Changes the seed_name sent in RoomInfo from now on (a new multiworld on the same address). */
   setSeedName(seed: string): void;
   /** Closes every client socket from the server side. */
@@ -41,6 +48,11 @@ export function startFakeServer(opts: FakeServerOptions): FakeServer {
   const received: FakeServer["received"] = [];
   const timeline: string[] = [];
   let seedName = opts.seedName ?? "fake-seed";
+  const statuses = new Map<number, number>(); // slot -> ClientStatus (0 when absent)
+  const playerSlots = () => Object.entries(opts.slots).filter(([, s]) => (s.type ?? 1) & 1).map(([id]) => Number(id));
+  const broadcastAll = (packet: object) => {
+    for (const ws of clients) if (ws.data.slot !== null) send(ws, packet);
+  };
   const send = (ws: ServerWebSocket<ClientData>, ...packets: object[]) => ws.send(JSON.stringify(packets));
   const slotByName = (name: unknown) =>
     Object.entries(opts.slots).find(([, s]) => s.name === name && s.type !== 2)?.[0];
@@ -86,6 +98,15 @@ export function startFakeServer(opts: FakeServerOptions): FakeServer {
             };
             if (opts.dataPackageDelayMs) setTimeout(reply, opts.dataPackageDelayMs);
             else reply();
+          } else if (pkt.cmd === "Get") {
+            // Only the read-only client status keys are modelled.
+            const keys = Object.fromEntries(
+              ((pkt.keys as string[] | undefined) ?? []).map((k) => {
+                const m = /^_read_client_status_0_(\d+)$/.exec(k);
+                return [k, m ? (statuses.get(Number(m[1])) ?? 0) : null];
+              }),
+            );
+            send(ws, { cmd: "Retrieved", keys });
           } else if (pkt.cmd === "Connect") {
             const errors: string[] = [];
             const id = slotByName(pkt.name);
@@ -128,6 +149,18 @@ export function startFakeServer(opts: FakeServerOptions): FakeServer {
         if (toSlots && !toSlots.includes(ws.data.slot)) continue;
         send(ws, { cmd: "PrintJSON", ...msg });
       }
+    },
+    goal(slot) {
+      if (statuses.get(slot) === 30) return; // a goal can't be repeated
+      statuses.set(slot, 30);
+      const name = opts.slots[slot]!.name;
+      broadcastAll({ cmd: "PrintJSON", type: "Goal", team: 0, slot, data: [{ text: `${name} (Team #1) has completed their goal.` }] });
+      if (playerSlots().every((id) => statuses.get(id) === 30)) {
+        broadcastAll({ cmd: "PrintJSON", data: [{ text: "Team #1 has completed all of their games! Congratulations!" }] });
+      }
+    },
+    setStatus(slot, status) {
+      statuses.set(slot, status);
     },
     setSeedName(seed) {
       seedName = seed;

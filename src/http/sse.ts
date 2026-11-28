@@ -22,6 +22,8 @@ export function sseResponse(req: Request, server: Server<unknown>, hub: FeedHub,
       };
       write(encoder.encode("retry: 2000\n\n")); // EventSource reconnect delay
       const unsubscribe = hub.subscribe(slug, {
+        // ?events=0: timer-only subscribers skip the feed history and feed events
+        events: new URL(req.url).searchParams.get("events") !== "0",
         send: (msg) => write(encodeSse(msg)),
         close: () => {
           cleanup();

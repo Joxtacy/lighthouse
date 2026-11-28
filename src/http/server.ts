@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { FeedHub, ProfileSource } from "../feed/hub.ts";
 import type { Logger } from "../log.ts";
 import type { ProfileService } from "../profiles/service.ts";
+import type { TimerService } from "../timer/service.ts";
 import { profileRoutes } from "./api.ts";
 import { sseResponse } from "./sse.ts";
 
@@ -14,6 +15,8 @@ const STATIC: Record<string, string> = {
   "/static/overlay.js": "overlay.js",
   "/static/admin.css": "admin.css",
   "/static/admin.js": "admin.js",
+  "/static/timer.css": "timer.css",
+  "/static/timer.js": "timer.js",
   "/static/fonts.css": "fonts.css",
   "/static/fonts/OFL.txt": "fonts/OFL.txt",
   ...Object.fromEntries(
@@ -36,21 +39,23 @@ export interface HttpDeps {
   hub: FeedHub;
   profiles: ProfileSource;
   service: ProfileService;
+  timers: TimerService;
   log: Logger;
   adminToken?: string;
 }
 
-export function startHttp({ port, hub, profiles, service, log, adminToken }: HttpDeps) {
+export function startHttp({ port, hub, profiles, service, timers, log, adminToken }: HttpDeps) {
   const server = Bun.serve({
     port,
     routes: {
       "/": () => file("admin.html"),
       "/healthz": () => Response.json({ ok: true }),
       "/overlay/:slug": (req) => (profiles.get(req.params.slug) ? file("overlay.html") : notFound()),
+      "/overlay/:slug/timer": (req) => (profiles.get(req.params.slug) ? file("timer.html") : notFound()),
       "/api/profiles/:slug/stream": (req, srv) =>
         profiles.get(req.params.slug) ? sseResponse(req, srv, hub, req.params.slug) : notFound(),
       ...Object.fromEntries(Object.entries(STATIC).map(([path, name]) => [path, () => file(name)])),
-      ...profileRoutes(service, log, { adminToken }),
+      ...profileRoutes(service, timers, log, { adminToken }),
     },
     fetch: notFound,
     error(err) {

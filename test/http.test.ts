@@ -77,7 +77,7 @@ describe("SSE stream", () => {
     const first = s.messages[0]!;
     expect(first.type).toBe("snapshot");
     const snap = first.data as Snapshot;
-    expect(snap.config).toEqual({ slug: "main", name: "Main", mode: "mine", fontSize: 22, maxEntries: 30 });
+    expect(snap.config).toMatchObject({ slug: "main", name: "Main", mode: "mine", fontSize: 22, maxEntries: 30 });
     expect(snap.slots).toEqual([
       { name: "Jox_Peggle", state: "online", slot: 1, color: "#e2cd96" },
       { name: "Jox_Refunct", state: "online", slot: 2, color: "#7fc1c6" },

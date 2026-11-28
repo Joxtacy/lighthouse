@@ -3,6 +3,8 @@ import type { Logger } from "../log.ts";
 import { MODES, ValidationError, type Mode } from "../profiles/profile.ts";
 import { NotFoundError, type ProfileService } from "../profiles/service.ts";
 import { SlugTakenError } from "../profiles/store.ts";
+import { TimerNotFoundError, type TimerService } from "../timer/service.ts";
+import { TIMER_ACTIONS, TimerConflictError, type TimerAction } from "../timer/timer.ts";
 
 type Handler = (req: Bun.BunRequest<string>) => Response | Promise<Response>;
 
@@ -32,7 +34,7 @@ export interface ApiOptions {
 }
 
 /** Profile and control routes for Bun.serve. */
-export function profileRoutes(profiles: ProfileService, log: Logger, opts: ApiOptions = {}) {
+export function profileRoutes(profiles: ProfileService, timers: TimerService, log: Logger, opts: ApiOptions = {}) {
   /**
    * Wraps a handler: optional auth, and mapping of domain errors to HTTP statuses
    * (their messages are safe to return).
@@ -46,7 +48,8 @@ export function profileRoutes(profiles: ProfileService, log: Logger, opts: ApiOp
         return Response.json({ error: "admin token required" }, { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
       }
       if (err instanceof ValidationError) return error(400, err.message);
-      if (err instanceof NotFoundError) return error(404, err.message);
+      if (err instanceof NotFoundError || err instanceof TimerNotFoundError) return error(404, err.message);
+      if (err instanceof TimerConflictError) return error(409, err.message);
       if (err instanceof SlugTakenError) return error(409, err.message);
       log.error("API request failed", { method: req.method, path: new URL(req.url).pathname, error: String(err) });
       return error(500, "internal error");
@@ -77,6 +80,16 @@ export function profileRoutes(profiles: ProfileService, log: Logger, opts: ApiOp
         const mode = param(req, "mode");
         if (mode !== "toggle" && !MODES.includes(mode as Mode)) throw new ValidationError('mode must be "all", "mine" or "toggle"');
         return json(profiles.setMode(param(req, "slug"), mode as Mode | "toggle"));
+      }, authed),
+    },
+    // For the Stream Deck: curl -fsS -X POST http://host:8080/api/profiles/<slug>/timer/toggle
+    "/api/profiles/:slug/timer/:action": {
+      POST: h((req) => {
+        const action = param(req, "action");
+        if (!TIMER_ACTIONS.includes(action as TimerAction)) {
+          throw new ValidationError(`timer action must be one of ${TIMER_ACTIONS.join(", ")}`);
+        }
+        return json(timers.action(param(req, "slug"), action as TimerAction));
       }, authed),
     },
   };

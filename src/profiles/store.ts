@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import type { FinishWhen } from "../timer/timer.ts";
 import type { Mode, Profile } from "./profile.ts";
 
 export interface StoredProfile extends Profile {
@@ -20,9 +21,16 @@ interface Row {
   created_at: number;
   updated_at: number;
   seed_name: string | null;
+  timer_finish_when: FinishWhen;
+  timer_color_idle: string;
+  timer_color_running: string;
+  timer_color_paused: string;
+  timer_color_finished: string;
 }
 
-const COLUMNS = "slug, name, server, password, slots, mode, font_size, max_entries, enabled, created_at, updated_at, seed_name";
+const COLUMNS =
+  "slug, name, server, password, slots, mode, font_size, max_entries, enabled, created_at, updated_at, seed_name, " +
+  "timer_finish_when, timer_color_idle, timer_color_running, timer_color_paused, timer_color_finished";
 
 function fromRow(r: Row): StoredProfile {
   return {
@@ -38,6 +46,13 @@ function fromRow(r: Row): StoredProfile {
     createdAt: r.created_at,
     updatedAt: r.updated_at,
     seedName: r.seed_name,
+    timerFinishWhen: r.timer_finish_when,
+    timerColors: {
+      idle: r.timer_color_idle,
+      running: r.timer_color_running,
+      paused: r.timer_color_paused,
+      finished: r.timer_color_finished,
+    },
   };
 }
 
@@ -52,6 +67,11 @@ function params(p: Profile) {
     font_size: p.fontSize,
     max_entries: p.maxEntries,
     enabled: p.enabled ? 1 : 0,
+    timer_finish_when: p.timerFinishWhen,
+    timer_color_idle: p.timerColors.idle,
+    timer_color_running: p.timerColors.running,
+    timer_color_paused: p.timerColors.paused,
+    timer_color_finished: p.timerColors.finished,
   };
 }
 
@@ -69,13 +89,18 @@ export class ProfileStore {
       list: db.query<Row, []>(`SELECT ${COLUMNS} FROM profiles ORDER BY name COLLATE NOCASE, slug`),
       get: db.query<Row, { slug: string }>(`SELECT ${COLUMNS} FROM profiles WHERE slug = $slug`),
       insert: db.query<Row, ReturnType<typeof params> & { now: number }>(
-        `INSERT INTO profiles (slug, name, server, password, slots, mode, font_size, max_entries, enabled, created_at, updated_at)
-         VALUES ($slug, $name, $server, $password, $slots, $mode, $font_size, $max_entries, $enabled, $now, $now)
+        `INSERT INTO profiles (slug, name, server, password, slots, mode, font_size, max_entries, enabled, created_at, updated_at,
+           timer_finish_when, timer_color_idle, timer_color_running, timer_color_paused, timer_color_finished)
+         VALUES ($slug, $name, $server, $password, $slots, $mode, $font_size, $max_entries, $enabled, $now, $now,
+           $timer_finish_when, $timer_color_idle, $timer_color_running, $timer_color_paused, $timer_color_finished)
          RETURNING ${COLUMNS}`,
       ),
       update: db.query<Row, ReturnType<typeof params> & { now: number }>(
         `UPDATE profiles SET name = $name, server = $server, password = $password, slots = $slots, mode = $mode,
-           font_size = $font_size, max_entries = $max_entries, enabled = $enabled, updated_at = $now
+           font_size = $font_size, max_entries = $max_entries, enabled = $enabled, updated_at = $now,
+           timer_finish_when = $timer_finish_when, timer_color_idle = $timer_color_idle,
+           timer_color_running = $timer_color_running, timer_color_paused = $timer_color_paused,
+           timer_color_finished = $timer_color_finished
          WHERE slug = $slug
          RETURNING ${COLUMNS}`,
       ),

@@ -5,6 +5,7 @@ import {
   type ConnectionRefused,
   type DataPackage,
   type PrintJSON,
+  type Retrieved,
   type RoomInfo,
   type RoomUpdate,
   type ServerPacket,
@@ -24,6 +25,7 @@ export interface SlotConnectionHandler {
   connected(conn: SlotConnection, pkt: Connected): void;
   roomUpdate(conn: SlotConnection, pkt: RoomUpdate): void;
   print(conn: SlotConnection, pkt: PrintJSON): void;
+  retrieved(conn: SlotConnection, pkt: Retrieved): void;
   status(conn: SlotConnection, state: SlotState): void;
 }
 
@@ -102,6 +104,14 @@ export class SlotConnection {
     this.ws = null; // makes the close handler ignore this socket
     ws?.close();
     this.setState({ state: "stopped" });
+  }
+
+  /** Sends packets if the socket is open. Returns false otherwise. */
+  send(packets: object[]): boolean {
+    const ws = this.ws;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    ws.send(JSON.stringify(packets));
+    return true;
   }
 
   /** Sends GetDataPackage on this socket and resolves with the reply. */
@@ -229,6 +239,9 @@ export class SlotConnection {
         break;
       case "PrintJSON":
         this.handler.print(this, pkt as PrintJSON);
+        break;
+      case "Retrieved":
+        this.handler.retrieved(this, pkt as Retrieved);
         break;
     }
   }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { hintColour, involvedSlot, itemColour, normalise, normalisePart } from "../src/feed/normalise.ts";
+import { hintColour, involvedSlot, itemColour, normalise, normalisePart, teamDoneNumber } from "../src/feed/normalise.ts";
 import { fixture } from "./fixtures/load.ts";
 import { buildRoom } from "./fixtures/world.ts";
 
@@ -150,6 +150,20 @@ describe("normalise", () => {
     expect(normalise(await fixture("release-other"), room)).toMatchObject({ type: "Release", involvedSlot: null });
     expect(normalise(await fixture("collect-mine"), room)).toMatchObject({ type: "Collect", involvedSlot: 2 });
     expect(normalise(await fixture("countdown"), room)).toMatchObject({ type: "Countdown", parts: [{ text: "[Server]: 3" }] });
+  });
+
+  test("the untyped all-games-completed message becomes a TeamGoal entry", async () => {
+    const msg = await fixture("team-done");
+    expect(teamDoneNumber(msg)).toBe(1);
+    expect(normalise(msg, room)).toEqual({
+      type: "TeamGoal",
+      involvedSlot: null,
+      key: false,
+      parts: [{ text: "Team #1 has completed all of their games! Congratulations!" }],
+    });
+    // only that exact text; a typed message or other text doesn't count
+    expect(teamDoneNumber({ ...msg, type: "Chat" })).toBeNull();
+    expect(teamDoneNumber({ cmd: "PrintJSON", data: [{ text: "Team #1 has completed all of their games! Not." }] })).toBeNull();
   });
 
   test("Join, CommandResult and untyped messages are ignored", async () => {

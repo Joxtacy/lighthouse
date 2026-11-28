@@ -105,6 +105,17 @@ export interface PrintJSON {
   countdown?: number;
 }
 
+export interface Retrieved {
+  cmd: "Retrieved";
+  keys: Record<string, unknown>;
+}
+
+/** ClientStatus enum; 30 = goal reached (can't be undone). */
+export const ClientStatus = { UNKNOWN: 0, CONNECTED: 5, READY: 10, PLAYING: 20, GOAL: 30 } as const;
+
+/** Read-only data storage key holding a slot's ClientStatus (protocol doc, Get). */
+export const clientStatusKey = (team: number, slot: number) => `_read_client_status_${team}_${slot}`;
+
 export type ServerPacket =
   | RoomInfo
   | DataPackage
@@ -112,6 +123,7 @@ export type ServerPacket =
   | ConnectionRefused
   | RoomUpdate
   | PrintJSON
+  | Retrieved
   | { cmd: string; [k: string]: unknown };
 
 // With the TextOnly tag the server accepts an empty `game` and skips game and version validation

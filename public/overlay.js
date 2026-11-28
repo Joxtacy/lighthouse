@@ -2,7 +2,7 @@
 // Events arrive normalised (names and colours resolved); this only filters and draws.
 (() => {
   const slug = decodeURIComponent(location.pathname.split("/").filter(Boolean)[1] || "");
-  const ALWAYS_VISIBLE = new Set(["Chat", "ServerChat", "Countdown"]);
+  const ALWAYS_VISIBLE = new Set(["Chat", "ServerChat", "Countdown", "TeamGoal"]);
   const HISTORY = 500;
   const REFUSED = {
     InvalidSlot: "unknown slot name",

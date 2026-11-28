@@ -11,12 +11,12 @@ export class Room implements Resolver {
   readonly games = new Map<string, GameNames>();
   private readonly aliases = new Map<number, string>();
   private readonly mySlotIds = new Set<number>();
-  private team = 0;
+  private _team = 0;
 
   constructor(private readonly myNames: ReadonlySet<string>) {}
 
   applyConnected(pkt: Connected) {
-    this.team = pkt.team;
+    this._team = pkt.team;
     if (pkt.slot_info) {
       this.slotInfo.clear();
       for (const [id, info] of Object.entries(pkt.slot_info)) this.slotInfo.set(Number(id), info);
@@ -30,7 +30,16 @@ export class Room implements Resolver {
 
   /** From Connected or RoomUpdate. Aliases (set with !alias) are what other clients display. */
   applyPlayers(players: NetworkPlayer[]) {
-    for (const p of players) if (p.team === this.team && p.alias) this.aliases.set(p.slot, p.alias);
+    for (const p of players) if (p.team === this._team && p.alias) this.aliases.set(p.slot, p.alias);
+  }
+
+  get team(): number {
+    return this._team;
+  }
+
+  /** Player slots (not groups or spectators): the ones the server waits for before "all games completed". */
+  playerSlotIds(): number[] {
+    return [...this.slotInfo].filter(([, info]) => ((info.type ?? 1) & 1) === 1).map(([id]) => id);
   }
 
   slotIdByName(name: string): number | null {

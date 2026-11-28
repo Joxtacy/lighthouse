@@ -1,0 +1,17 @@
+/* Run timer overlay: transparent; only the time (and, when finished, who finished it). */
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+#timer {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  color: var(--c, #8fa3ad);
+  font-family: "Atkinson Hyperlegible", system-ui, sans-serif;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums; /* the font has tnum; digits are proportional by default */
+  font-size: 100px; /* replaced by timer.js to fill the source */
+  line-height: 1;
+  white-space: nowrap;
+  /* a soft shadow keeps the digits readable over a busy background */
+  text-shadow: 0 0.03em 0.08em rgba(0, 0, 0, .55);
+}
+#tenths { font-size: .6em; }
+#by { font-size: .2em; font-weight: 400; margin-top: .3em; opacity: .9; }

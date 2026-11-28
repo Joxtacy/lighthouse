@@ -30,6 +30,31 @@ const MIGRATIONS = [
    CREATE INDEX events_by_profile ON events (profile_id, id)`,
   // seed_name of the multiworld last seen for the profile; a different one clears its history.
   `ALTER TABLE profiles ADD COLUMN seed_name TEXT`,
+  // Run timer: settings on the profile, state in its own tables.
+  `ALTER TABLE profiles ADD COLUMN timer_finish_when TEXT NOT NULL DEFAULT 'all'
+     CHECK (timer_finish_when IN ('all', 'any', 'everyone'));
+   ALTER TABLE profiles ADD COLUMN timer_color_idle     TEXT NOT NULL DEFAULT '#8fa3ad';
+   ALTER TABLE profiles ADD COLUMN timer_color_running  TEXT NOT NULL DEFAULT '#8fd694';
+   ALTER TABLE profiles ADD COLUMN timer_color_paused   TEXT NOT NULL DEFAULT '#8fa3ad';
+   ALTER TABLE profiles ADD COLUMN timer_color_finished TEXT NOT NULL DEFAULT '#8fc9f0';
+   CREATE TABLE timers (
+     profile_id             INTEGER PRIMARY KEY REFERENCES profiles (id) ON DELETE CASCADE,
+     state                  TEXT    NOT NULL CHECK (state IN ('idle', 'running', 'paused', 'finished')),
+     started_at             INTEGER,            -- ms since epoch
+     paused_at              INTEGER,            -- set while paused
+     paused_ms              INTEGER NOT NULL DEFAULT 0,
+     finished_at            INTEGER,
+     finished_by            TEXT,               -- slot/player whose goal finished it
+     team_done_before_start INTEGER NOT NULL DEFAULT 0 CHECK (team_done_before_start IN (0, 1))
+   );
+   CREATE TABLE timer_goals (
+     profile_id   INTEGER NOT NULL REFERENCES profiles (id) ON DELETE CASCADE,
+     slot_name    TEXT    NOT NULL,
+     at           INTEGER,                      -- null when before_start
+     approximate  INTEGER NOT NULL DEFAULT 0 CHECK (approximate IN (0, 1)),
+     before_start INTEGER NOT NULL DEFAULT 0 CHECK (before_start IN (0, 1)),
+     PRIMARY KEY (profile_id, slot_name)
+   )`,
 ];
 
 /** Opens (creating if needed) the database and applies pending migrations. Use ":memory:" for tests. */

@@ -1,0 +1,4 @@
+{
+  "cmd": "PrintJSON",
+  "data": [{ "text": "Team #1 has completed all of their games! Congratulations!" }]
+}

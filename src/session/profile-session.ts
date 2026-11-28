@@ -1,5 +1,5 @@
 import { GENERIC_GAME, invert, type NameCache } from "../ap/names.ts";
-import type { Connected, PrintJSON, RoomInfo, RoomUpdate } from "../ap/protocol.ts";
+import { ClientStatus, clientStatusKey, type Connected, type PrintJSON, type Retrieved, type RoomInfo, type RoomUpdate } from "../ap/protocol.ts";
 import {
   DEFAULT_TIMING,
   SlotConnection,
@@ -9,7 +9,7 @@ import {
 } from "../ap/slot-connection.ts";
 import { Emitter } from "../emitter.ts";
 import { Deduper, dedupeKey } from "../feed/dedupe.ts";
-import { normalise, SHOWN_TYPES, type TimedEvent } from "../feed/normalise.ts";
+import { normalise, SHOWN_TYPES, teamDoneNumber, type TimedEvent } from "../feed/normalise.ts";
 import type { Logger } from "../log.ts";
 import type { Profile } from "../profiles/profile.ts";
 import { Room } from "./room.ts";
@@ -30,8 +30,19 @@ export interface SessionDeps {
   dedupeWindowMs?: number;
 }
 
-/** `room`: the multiworld's seed_name from RoomInfo, emitted when it differs from the last one seen. */
-type SessionEvents = { event: TimedEvent; status: SlotStatus[]; room: { seedName: string } };
+/**
+ * `room`: the multiworld's seed_name from RoomInfo, emitted when it differs from the last one seen.
+ * `goal`: one of the profile's slots reached its goal (once per slot per session). `approximate` when it
+ *   was read from the status key on (re)connect rather than seen as a Goal message, so `at` is when we noticed.
+ * `teamDone`: every player slot on our team reached its goal (once per session).
+ */
+export type SessionEvents = {
+  event: TimedEvent;
+  status: SlotStatus[];
+  room: { seedName: string };
+  goal: { slot: string; at: number; approximate: boolean };
+  teamDone: { at: number; approximate: boolean; lastPlayer: string | null };
+};
 
 /**
  * Everything for one enabled profile: one connection per slot, the shared Room (slot info and
@@ -44,6 +55,9 @@ export class ProfileSession extends Emitter<SessionEvents> implements SlotConnec
   private readonly now: () => number;
   private inflight: Promise<void> | null = null; // one GetDataPackage at a time per session
   private seedName: string | null = null;
+  private readonly goaledSlotIds = new Set<number>(); // any slot on our team known to be at goal
+  private lastGoalPlayer: string | null = null;
+  private teamDone = false;
 
   constructor(
     readonly profile: Profile,
@@ -101,8 +115,51 @@ export class ProfileSession extends Emitter<SessionEvents> implements SlotConnec
     }
   }
 
-  connected(_conn: SlotConnection, pkt: Connected) {
+  connected(conn: SlotConnection, pkt: Connected) {
     this.room.applyConnected(pkt);
+    // Goals reached while we weren't connected only show up in the status keys (30 = goal).
+    const keys = this.room.playerSlotIds().map((id) => clientStatusKey(pkt.team, id));
+    if (keys.length) conn.send([{ cmd: "Get", keys }]);
+  }
+
+  retrieved(_conn: SlotConnection, pkt: Retrieved) {
+    const prefix = `_read_client_status_${this.room.team}_`;
+    let sawStatuses = false;
+    for (const [key, value] of Object.entries(pkt.keys ?? {})) {
+      if (!key.startsWith(prefix)) continue;
+      sawStatuses = true;
+      if (value === ClientStatus.GOAL) this.goalSeen(Number(key.slice(prefix.length)), true);
+    }
+    if (sawStatuses) this.checkTeamDone(true);
+  }
+
+  /** Which of the profile's slots are known to be at goal, and whether the whole team is (for timer start). */
+  goalState(): { goaledSlots: string[]; teamDone: boolean } {
+    const goaledSlots = this.profile.slots.filter((name) => {
+      const id = this.room.slotIdByName(name);
+      return id !== null && this.goaledSlotIds.has(id);
+    });
+    return { goaledSlots, teamDone: this.teamDone };
+  }
+
+  private goalSeen(slotId: number, approximate: boolean) {
+    if (this.goaledSlotIds.has(slotId)) return;
+    this.goaledSlotIds.add(slotId);
+    if (!approximate) this.lastGoalPlayer = this.room.playerName(slotId);
+    const name = this.room.slotInfo.get(slotId)?.name;
+    if (name && this.profile.slots.includes(name)) this.emit("goal", { slot: name, at: this.now(), approximate });
+  }
+
+  private checkTeamDone(approximate: boolean) {
+    if (this.teamDone) return;
+    const players = this.room.playerSlotIds();
+    if (players.length && players.every((id) => this.goaledSlotIds.has(id))) this.markTeamDone(approximate);
+  }
+
+  private markTeamDone(approximate: boolean) {
+    if (this.teamDone) return;
+    this.teamDone = true;
+    this.emit("teamDone", { at: this.now(), approximate, lastPlayer: this.lastGoalPlayer });
   }
 
   roomUpdate(_conn: SlotConnection, pkt: RoomUpdate) {
@@ -110,8 +167,14 @@ export class ProfileSession extends Emitter<SessionEvents> implements SlotConnec
   }
 
   print(conn: SlotConnection, pkt: PrintJSON) {
-    if (!pkt.type || !SHOWN_TYPES.has(pkt.type)) return;
+    const doneTeam = teamDoneNumber(pkt);
+    if (doneTeam === null && (!pkt.type || !SHOWN_TYPES.has(pkt.type))) return;
     if (!this.deduper.accept(conn.id, dedupeKey(pkt))) return;
+    // Timer signals first, so a goal is recorded before its feed entry goes out.
+    if (pkt.type === "Goal" && typeof pkt.slot === "number" && (pkt.team ?? this.room.team) === this.room.team) {
+      this.goalSeen(pkt.slot, false);
+    }
+    if (doneTeam === this.room.team + 1) this.markTeamDone(false);
     const body = normalise(pkt, this.room);
     if (!body) return;
     this.emit("event", { ts: this.now(), ...body });

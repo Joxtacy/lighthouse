@@ -25,8 +25,23 @@ export const SHOWN_TYPES: ReadonlySet<string> = new Set([
   "ItemSend", "ItemCheat", "Hint", "Goal", "Release", "Collect", "Chat", "ServerChat", "Countdown",
 ]);
 
+/** Our own type for the server's untyped "Team #n has completed all of their games!" message. */
+export const TEAM_GOAL = "TeamGoal";
+
 /** Shown in "mine" mode regardless of involvement. */
-export const ALWAYS_VISIBLE: ReadonlySet<string> = new Set(["Chat", "ServerChat", "Countdown"]);
+export const ALWAYS_VISIBLE: ReadonlySet<string> = new Set(["Chat", "ServerChat", "Countdown", TEAM_GOAL]);
+
+const TEAM_DONE_TEXT = /^Team #(\d+) has completed all of their games! Congratulations!$/;
+
+/**
+ * The server's whole-multiworld completion message (MultiServer.update_client_status) has no `type`,
+ * so it's recognised by its exact text. Returns the team number as written (1-based), or null.
+ */
+export function teamDoneNumber(msg: PrintJSON): number | null {
+  if (msg.type || msg.data?.length !== 1) return null;
+  const m = TEAM_DONE_TEXT.exec(msg.data[0]?.text ?? "");
+  return m ? Number(m[1]) : null;
+}
 
 /** Session state the normaliser needs: slot names/games, data packages, and which slots are mine. */
 export interface Resolver {
@@ -125,6 +140,9 @@ export function isPlayerCommand(msg: PrintJSON): boolean {
 
 /** Turns a PrintJSON packet into an overlay event, or null for messages the feed doesn't show. */
 export function normalise(msg: PrintJSON, r: Resolver): EventBody | null {
+  if (teamDoneNumber(msg) !== null) {
+    return { type: TEAM_GOAL, involvedSlot: null, key: false, parts: [{ text: msg.data[0]!.text! }] };
+  }
   if (!msg.type || !SHOWN_TYPES.has(msg.type) || isPlayerCommand(msg)) return null;
   const key =
     msg.type === "ItemSend" &&
