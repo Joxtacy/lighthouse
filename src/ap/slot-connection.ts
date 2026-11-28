@@ -31,7 +31,7 @@ export interface ConnectionTiming {
   backoffBaseMs: number;
   backoffMaxMs: number;
   refusedRetryMs: number; // after ConnectionRefused: a wrong slot or password won't fix itself quickly
-  handshakeTimeoutMs: number; // open → RoomInfo, and Connect → Connected/Refused
+  handshakeTimeoutMs: number; // each wait: socket open, open → RoomInfo, Connect → Connected/Refused
   dataPackageTimeoutMs: number;
 }
 
@@ -139,6 +139,8 @@ export class SlotConnection {
       return;
     }
     this.ws = ws;
+    // A firewall that drops packets would otherwise leave us waiting for the OS TCP timeout (minutes).
+    this.armHandshakeTimer(ws, "socket open");
 
     ws.onopen = () => {
       opened = true;

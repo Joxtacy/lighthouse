@@ -184,6 +184,24 @@ describe("ProfileSession against the fake server", () => {
     expect(second.events[0]!.parts[2]!.text).toBe("Ledge Grab");
   });
 
+  test("a server that accepts TCP but never answers times out and falls back to ws://", async () => {
+    // Both schemes go to a TCP listener that never replies, so each attempt must hit the timeout.
+    const silent = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+    cleanups.push(() => silent.stop(true));
+    const profile = parseProfile({ slug: "silent", server: `127.0.0.1:${silent.port}`, slots: ["Jox_Peggle"] });
+    const s = new ProfileSession(profile, {
+      cache: new NameCache(),
+      log: createLogger("test"),
+      timing: { ...TIMING, handshakeTimeoutMs: 150 },
+    });
+    cleanups.push(() => s.stop());
+    const start = Date.now();
+    s.start();
+    // wss times out (150 ms), then ws times out (150 ms), then the slot is offline and retrying
+    await waitFor(() => s.statuses()[0]!.state === "offline", "offline after timeouts", 2000);
+    expect(Date.now() - start).toBeGreaterThanOrEqual(250);
+  });
+
   test("keeps retrying while the server is down", async () => {
     const server = fake();
     const port = server.port;

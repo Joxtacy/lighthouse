@@ -1,0 +1,12 @@
+.git
+.jj
+node_modules
+data
+captures
+test
+scripts
+*.md
+prototype.html
+compose*.yaml
+Dockerfile
+.dockerignore

@@ -1,0 +1,25 @@
+# ap-feed for a homelab (Portainer CE stack / GitOps). Copy into your homelab repo and adjust.
+#
+# Portainer builds the image from this repository's Git URL (Docker supports remote build contexts),
+# so the homelab repo doesn't need the source. Alternatively build and push an image yourself and use
+# `image:` instead of `build:`.
+services:
+  ap-feed:
+    build:
+      context: https://github.com/<you>/ap-feed.git#main
+    # image: ghcr.io/<you>/ap-feed:latest
+    container_name: ap-feed
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # Strongly recommended: required for every change (admin page asks for it once; Stream Deck sends it).
+      ADMIN_TOKEN: ${AP_FEED_ADMIN_TOKEN:-}
+      LOG_LEVEL: info
+      # LOG_EVENTS: "0"        # don't print every feed event to the container log
+      # HISTORY_SIZE: "200"    # events kept per profile
+    volumes:
+      - ap-feed-data:/data     # SQLite database (profiles and recent events)
+
+volumes:
+  ap-feed-data:
