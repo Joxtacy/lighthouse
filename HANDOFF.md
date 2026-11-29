@@ -315,6 +315,19 @@ timer_goals    profile_id fk (cascade), slot_name, at (null if beforeStart),
 
 Goals are keyed by slot name, and the `all` condition uses the profile's current slot list. Changing slots mid-run is allowed; the condition is checked again at the next goal.
 
+### Past runs (added 2026-11-29)
+
+- Every transition into `finished` (goal, team done or manual `finish`) inserts a row into `timer_runs`; reset doesn't touch it. A second `finish` while finished adds nothing.
+- Each row keeps what the run meant at the time: the profile's `seed_name` and `room_url`, start and finish times, `elapsed_ms` (pauses excluded), `finished_by` (null for a manual finish) and the finish condition.
+- **Auto-reset:** when `roomSeen` notices a different seed (the same moment the feed history is cleared), a finished timer goes back to idle, so a server countdown can start the next run. Running and paused timers are left alone, and the first seed a profile sees changes nothing.
+- Migration 6 creates the table and copies a timer that is already finished into it, credited to the profile's last seed.
+- `GET /api/profiles` includes `runs` (newest first, 50 at most; older rows stay in the database). `DELETE /api/profiles/:slug/runs/:id` (protected) removes one.
+
+```
+timer_runs  id pk, profile_id fk (cascade), seed_name, room_url, started_at, finished_at,
+            elapsed_ms, finished_by, finish_when ('all' | 'any' | 'everyone')
+```
+
 ### Admin UI
 
 For each profile:
@@ -324,6 +337,7 @@ For each profile:
 - colour pickers for the four states
 - recorded goals, with ≈ for approximate ones
 - "Copy timer overlay URL"
+- "Past runs": a collapsible list of finished runs with a Delete button each
 
 ### Tests
 

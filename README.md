@@ -88,6 +88,8 @@ Each profile has one timer, with its own OBS browser source: `/overlay/<slug>/ti
 - **Restarted runs:** slots that had already reached their goal when you pressed start count as done, but never stop the timer by themselves. Restarting a run in an old room therefore doesn't stop it straight away.
 - **Manual controls:** start, pause, resume, finish (a fallback) and reset. Reset also clears the recorded goals.
 - **Restarts:** the timer is stored as timestamps, so restarting the service or OBS doesn't lose a running timer.
+- **Past runs:** every finished run is saved and listed under the timer in the admin page: the time, the date, who finished it, the finish condition, and a link to the room. Reset doesn't remove them. Delete a run with its Delete button.
+- **New multiworld:** when a profile connects to a different multiworld (a new seed), a finished timer goes back to "not started" by itself, so the next `!countdown` or Start begins a new run. Its result is already among the past runs. A running or paused timer is left alone.
 
 ## Progress and room URLs
 
@@ -157,13 +159,14 @@ Every request and response body is JSON. Errors come back as `{ "error": "messag
 | GET | `/` | Admin UI |
 | GET | `/overlay/:slug` | Overlay page |
 | GET | `/healthz` | `{"ok":true}` |
-| GET | `/api/profiles` | All profiles with live slot status (never includes passwords) |
+| GET | `/api/profiles` | All profiles with live slot status, timer, progress and past runs (`runs`, newest first, up to 50). Never includes passwords. |
 | POST 🔒 | `/api/profiles` | Create: `{slug, name, server, password?, slots, mode?, fontSize?, maxEntries?, enabled?, timerFinishWhen?, timerColors?}`. `slots` can be a list or a comma-separated string. `timerFinishWhen` is `all`, `any` or `everyone`. `timerColors` is `{idle, running, paused, finished}` as `#rrggbb`, and a partial object updates only the colours it names. Also `roomUrl?` (a WebHost room page; makes `server` optional) and `progressColor?`. |
 | GET 🔒 | `/api/profiles/:slug` | One profile, including its password (for the edit form) |
 | PUT 🔒 | `/api/profiles/:slug` | Update any fields except `slug`. Leaving out `password` keeps the current one. Changing server, password or slots reconnects. |
 | DELETE 🔒 | `/api/profiles/:slug` | Delete the profile and its history |
 | POST 🔒 | `/api/profiles/:slug/enable`, `/disable` | Start or stop its connections |
 | POST 🔒 | `/api/profiles/:slug/mode/:mode` | `all`, `mine` or `toggle` |
+| DELETE 🔒 | `/api/profiles/:slug/runs/:id` | Deletes one past run. 204, or 404 if the profile has no such run. |
 | POST 🔒 | `/api/profiles/:slug/timer/:action` | `start`, `pause`, `resume`, `toggle`, `reset` or `finish`. Returns the timer. Repeating an action that already took effect does nothing. An action that makes no sense in the current state (e.g. `pause` before start) returns 409. |
 | GET | `/overlay/:slug/timer` | Run timer page |
 | GET | `/overlay/:slug/progress` | Progress page |

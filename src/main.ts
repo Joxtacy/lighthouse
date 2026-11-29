@@ -11,6 +11,7 @@ import { ProfileStore } from "./profiles/store.ts";
 import { SessionManager, type ManagerOptions } from "./session/manager.ts";
 import { TimerService } from "./timer/service.ts";
 import { ProgressService } from "./progress/service.ts";
+import { RunStore } from "./timer/runs.ts";
 import { TimerStore } from "./timer/store.ts";
 
 export interface ServiceOptions extends Partial<ManagerOptions> {
@@ -39,7 +40,7 @@ export function startService(opts: ServiceOptions): Service {
   const store = new ProfileStore(opts.db);
   const manager = new SessionManager({ ...opts, log });
   const hub = new FeedHub(manager, store, new EventStore(opts.db, opts.historySize), log);
-  const timers = new TimerService(new TimerStore(opts.db), store, manager, hub, log);
+  const timers = new TimerService(new TimerStore(opts.db), new RunStore(opts.db), store, manager, hub, log);
   const progress = new ProgressService(store, manager, hub, log, opts.progressPollMs, opts.progressCatchUpMs);
   const profiles = new ProfileService(store, manager, hub, timers, progress, log);
   if (opts.logEvents ?? true) {

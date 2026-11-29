@@ -58,6 +58,25 @@ const MIGRATIONS = [
   // Progress overlay: optional WebHost room URL (tracker API, current port) and the bar colour.
   `ALTER TABLE profiles ADD COLUMN room_url TEXT;
    ALTER TABLE profiles ADD COLUMN progress_color TEXT NOT NULL DEFAULT '#7fc1c6'`,
+  // Past runs: one row each time a timer finishes; kept after reset. A timer that is finished now
+  // becomes the first run, credited to the multiworld last seen.
+  `CREATE TABLE timer_runs (
+     id          INTEGER PRIMARY KEY,
+     profile_id  INTEGER NOT NULL REFERENCES profiles (id) ON DELETE CASCADE,
+     seed_name   TEXT,                -- the multiworld it was run in
+     room_url    TEXT,                -- the profile's room URL at the time
+     started_at  INTEGER NOT NULL,    -- ms since epoch
+     finished_at INTEGER NOT NULL,
+     elapsed_ms  INTEGER NOT NULL,    -- pauses excluded
+     finished_by TEXT,                -- whose goal or release finished it; null after a manual finish
+     finish_when TEXT    NOT NULL CHECK (finish_when IN ('all', 'any', 'everyone'))
+   );
+   CREATE INDEX timer_runs_by_profile ON timer_runs (profile_id, finished_at);
+   INSERT INTO timer_runs (profile_id, seed_name, room_url, started_at, finished_at, elapsed_ms, finished_by, finish_when)
+     SELECT t.profile_id, p.seed_name, p.room_url, t.started_at, t.finished_at,
+            MAX(0, t.finished_at - t.started_at - t.paused_ms), t.finished_by, p.timer_finish_when
+     FROM timers t JOIN profiles p ON p.id = t.profile_id
+     WHERE t.state = 'finished' AND t.started_at IS NOT NULL AND t.finished_at IS NOT NULL`,
 ];
 
 /** Opens (creating if needed) the database and applies pending migrations. Use ":memory:" for tests. */

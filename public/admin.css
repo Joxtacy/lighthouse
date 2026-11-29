@@ -66,6 +66,14 @@ a { color: var(--teal); }
 .swatches { display: flex; flex-wrap: wrap; gap: .4rem .9rem; }
 .swatch { display: inline-flex; align-items: center; gap: .35rem; font-size: .9rem; color: var(--muted); }
 .swatch input { width: 2rem; height: 1.6rem; padding: 0; border-radius: 4px; cursor: pointer; }
+.runs { margin: .2rem 0 0; }
+.runs summary { cursor: pointer; color: var(--sand); width: fit-content; }
+.runs ol { list-style: none; margin: .5rem 0 0; padding: 0; display: grid; gap: .35rem; }
+.runs li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .8rem; }
+.run-time { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text); }
+.run-meta { color: var(--muted); font-size: .9rem; flex: 1 1 14rem; }
+.runs-empty { font-size: .9rem; margin: .2rem 0 0; }
+button.small { padding: .1rem .5rem; font-size: .85rem; }
 .progress { border-top: 1px solid var(--border); margin: .4rem 0 .9rem; padding-top: .8rem; }
 .progress h3 { margin: 0 0 .4rem; font-size: 1rem; color: var(--sand); }
 .progress-summary { margin: 0 0 .5rem; font-variant-numeric: tabular-nums; }

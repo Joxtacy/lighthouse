@@ -90,6 +90,14 @@ export function profileRoutes(profiles: ProfileService, timers: TimerService, lo
         return json(profiles.setMode(param(req, "slug"), mode as Mode | "toggle"));
       }, authed),
     },
+    "/api/profiles/:slug/runs/:id": {
+      DELETE: h((req) => {
+        const id = Number(param(req, "id"));
+        if (!Number.isSafeInteger(id) || id < 1) throw new ValidationError("run id must be a positive whole number");
+        timers.deleteRun(param(req, "slug"), id);
+        return new Response(null, { status: 204 });
+      }, authed),
+    },
     // For the Stream Deck: curl -fsS -X POST http://host:8080/api/profiles/<slug>/timer/toggle
     "/api/profiles/:slug/timer/:action": {
       POST: h((req) => {

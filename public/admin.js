@@ -137,8 +137,46 @@
     ];
   }
 
+  const FINISH_WHEN_SHORT = { all: "all my slots", any: "any of my slots", everyone: "everyone" };
+  const runsOpen = new Map(); // slug -> whether "Past runs" is expanded (survives card rebuilds)
+  const when = (ms) => new Date(ms).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+
+  /** Past runs, newest first: time, date, who finished it, condition, room link. */
+  function renderRuns(p) {
+    if (!p.runs.length) return [h("p", { class: "muted runs-empty" }, "No finished runs yet. Each finished run is saved here.")];
+    const rows = p.runs.map((r) =>
+      h("li", {},
+        h("span", { class: "run-time" }, formatTime(r.elapsedMs)),
+        h("span", { class: "run-meta" },
+          when(r.startedAt),
+          " · ", r.finishedBy ? `finished by ${r.finishedBy}` : "finished manually",
+          " · ", FINISH_WHEN_SHORT[r.finishWhen] || r.finishWhen,
+          r.roomUrl ? " · " : null,
+          r.roomUrl ? h("a", { href: r.roomUrl, target: "_blank", rel: "noopener" }, "room") : null,
+          !r.roomUrl && r.seedName ? h("span", { title: `seed ${r.seedName}` }, ` · seed …${r.seedName.slice(-6)}`) : null),
+        h("button", { type: "button", class: "small danger", "data-action": `delete-run-${r.id}`,
+          "aria-label": `Delete the ${formatTime(r.elapsedMs)} run from ${when(r.startedAt)}`, onclick: () => deleteRun(p, r) }, "Delete")),
+    );
+    const details = h("details", { class: "runs", open: runsOpen.get(p.slug) ?? true },
+      h("summary", {}, `Past runs (${p.runs.length})`),
+      h("ol", { "aria-label": "Past runs" }, ...rows));
+    details.addEventListener("toggle", () => runsOpen.set(p.slug, details.open));
+    return [details];
+  }
+
+  async function deleteRun(p, r) {
+    if (!confirm(`Delete the ${formatTime(r.elapsedMs)} run from ${when(r.startedAt)}? This can't be undone.`)) return;
+    try {
+      await api("DELETE", `/api/profiles/${encodeURIComponent(p.slug)}/runs/${r.id}`);
+    } catch (err) {
+      alert(err.message);
+    }
+    refresh();
+  }
+
   function renderTimer(p) {
     const stateEl = h("div", { class: "timer-state-box" }, ...renderTimerState(p));
+    const runsEl = h("div", { class: "runs-box" }, ...renderRuns(p));
     const urlInput = h("input", { readonly: true, value: location.origin + p.timerOverlayPath, "aria-label": `Timer overlay URL for ${p.name}` });
     const copyBtn = h("button", { type: "button", "data-action": "copy-timer", onclick: () => copy(urlInput, copyBtn) }, "Copy timer overlay URL");
     const finishSelect = h("select", { "data-action": "timer-finish-when", "aria-label": "Finish the timer when",
@@ -157,8 +195,9 @@
         h("label", {}, "Finish when ", finishSelect),
         h("div", { class: "swatches", role: "group", "aria-label": "Timer colours" }, ...["idle", "running", "paused", "finished"].map(colorInput))),
       h("div", { class: "url" }, urlInput, copyBtn),
+      runsEl,
     );
-    return { el, stateEl };
+    return { el, stateEl, runsEl };
   }
 
   // ---------- progress ----------
@@ -264,7 +303,7 @@
         h("button", { type: "button", class: "danger", onclick: () => remove(p) }, "Delete"),
       ),
     );
-    return { el, slotsEl, timerStateEl: timerParts.stateEl, progressEl: progressParts.summary };
+    return { el, slotsEl, timerStateEl: timerParts.stateEl, runsEl: timerParts.runsEl, progressEl: progressParts.summary };
   }
 
   /** The timer's state as it affects the UI (without the moving parts). */
@@ -276,14 +315,15 @@
     const seen = new Set();
     const ordered = profiles.map((p) => {
       seen.add(p.slug);
-      const { slotStatus, timer, progress, ...settings } = p;
+      const { slotStatus, timer, progress, runs, ...settings } = p;
+      const runsKey = JSON.stringify(runs);
       const key = JSON.stringify(settings);
       let card = cards.get(p.slug);
       if (!card || card.key !== key) {
         // Keep keyboard focus on the same control when a card is rebuilt.
         const focused = card && card.el.contains(document.activeElement) ? document.activeElement.dataset.action : null;
         const old = card;
-        card = { ...renderCard(p), key, timerKey: timerKey(timer) };
+        card = { ...renderCard(p), key, timerKey: timerKey(timer), runsKey };
         cards.set(p.slug, card);
         if (old) old.el.replaceWith(card.el);
         if (focused) card.el.querySelector(`[data-action="${focused}"]`)?.focus();
@@ -295,6 +335,12 @@
           card.timerStateEl.replaceChildren(...renderTimerState(p));
           card.timerKey = timerKey(timer);
           if (focused) card.timerStateEl.querySelector("button")?.focus();
+        }
+        if (card.runsKey !== runsKey) {
+          const focused = card.runsEl.contains(document.activeElement);
+          card.runsEl.replaceChildren(...renderRuns(p));
+          card.runsKey = runsKey;
+          if (focused) card.runsEl.querySelector("summary")?.focus();
         }
       }
       return card.el;

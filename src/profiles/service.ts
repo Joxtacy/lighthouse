@@ -3,6 +3,7 @@ import type { Logger } from "../log.ts";
 import type { SessionManager } from "../session/manager.ts";
 import { parseProfile, ValidationError, type Mode, type Profile } from "./profile.ts";
 import type { ProfileStore, StoredProfile } from "./store.ts";
+import type { Run } from "../timer/runs.ts";
 import type { TimerService, TimerView } from "../timer/service.ts";
 import type { ProgressService, ProgressView } from "../progress/service.ts";
 import { wakeRoom } from "../webhost/client.ts";
@@ -19,6 +20,7 @@ export interface AdminProfile extends Omit<StoredProfile, "password"> {
   progressOverlayPath: string;
   slotStatus: LegendSlot[];
   timer: TimerView;
+  runs: Run[]; // past runs, newest first
   progress: ProgressView;
 }
 
@@ -39,9 +41,10 @@ export class ProfileService {
   }
 
   /**
-   * A profile reused for a new multiworld shouldn't start with the previous one's feed: when the
-   * room's seed_name differs from the one stored, clear the history. The first seed seen for a profile
-   * clears nothing (the existing history can't be attributed).
+   * A profile reused for a new multiworld shouldn't start with the previous one's feed or finished
+   * time: when the room's seed_name differs from the one stored, clear the history and reset a finished
+   * timer (its result is kept as a run). The first seed seen for a profile changes nothing (the existing
+   * history can't be attributed).
    */
   private roomSeen(slug: string, seedName: string) {
     const p = this.store.get(slug);
@@ -49,6 +52,7 @@ export class ProfileService {
     if (p.seedName !== null) {
       this.hub.clearHistory(slug);
       this.log.info("new multiworld, history cleared", { slug, seedName });
+      this.timers.newMultiworld(slug);
     }
     this.store.setSeedName(slug, seedName);
   }
@@ -148,6 +152,7 @@ export class ProfileService {
       progressOverlayPath: `/overlay/${p.slug}/progress`,
       slotStatus: this.hub.legend(p.slug),
       timer: this.timers.view(p.slug),
+      runs: this.timers.runs(p.slug),
       progress: this.progress.view(p.slug),
     };
   }

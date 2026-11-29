@@ -275,3 +275,100 @@ describe("timer persistence", () => {
     expect(t.elapsedMs).toBeGreaterThanOrEqual(30);
   });
 });
+
+describe("past runs", () => {
+  type Listed = { slug: string; runs: { id: number; seedName: string | null; elapsedMs: number; finishedBy: string | null; finishWhen: string }[] };
+  const runs = async (svc: Service) => ((await (await fetch(`${svc.url}/api/profiles`)).json()) as Listed[]).find((p) => p.slug === "p")!.runs;
+
+  test("each finish is saved with its seed and outlives reset; newest first", async () => {
+    const { fake, svc } = setup({ profile: { timerFinishWhen: "any" } });
+    await waitFor(online(svc), "online");
+    await act(svc, "start");
+    await Bun.sleep(20);
+    fake.goal(2);
+    await waitFor(() => timer(svc).state === "finished", "finished by goal");
+    const first = timer(svc);
+    await act(svc, "reset");
+    await act(svc, "start");
+    await act(svc, "pause");
+    await act(svc, "finish"); // manual, while paused
+    await act(svc, "finish"); // already finished: no second row
+    const list = await runs(svc);
+    expect(list).toHaveLength(2);
+    expect(list[0]).toMatchObject({ seedName: "fake-seed", finishedBy: null, finishWhen: "any" });
+    expect(list[1]).toMatchObject({ seedName: "fake-seed", finishedBy: "Jox_Refunct", finishWhen: "any", elapsedMs: first.elapsedMs });
+    expect(list[1]!.elapsedMs).toBeGreaterThanOrEqual(20);
+  });
+
+  test("deleting a run: token required, 404 for another profile's or unknown id, 400 for a bad id", async () => {
+    const { svc } = setup({ adminToken: "tok" });
+    await act(svc, "start", "tok");
+    await act(svc, "finish", "tok");
+    svc.profiles.create({ slug: "other", server: "localhost:1", slots: ["a"], enabled: false });
+    const [run] = await runs(svc);
+    const del = (slug: string, id: string | number, token?: string) =>
+      fetch(`${svc.url}/api/profiles/${slug}/runs/${id}`, { method: "DELETE", headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    expect((await del("p", run!.id)).status).toBe(401);
+    expect((await del("other", run!.id, "tok")).status).toBe(404);
+    expect((await del("p", "x", "tok")).status).toBe(400);
+    expect((await del("p", run!.id, "tok")).status).toBe(204);
+    expect((await del("p", run!.id, "tok")).status).toBe(404);
+    expect(await runs(svc)).toEqual([]);
+  });
+
+  test("a new multiworld resets a finished timer (the run stays); a running one is left alone", async () => {
+    const { fake, svc } = setup();
+    await waitFor(online(svc), "online");
+    await act(svc, "start");
+    await act(svc, "finish");
+    fake.dropAll(); // same seed: a plain reconnect keeps the finished time
+    await waitFor(() => !online(svc)(), "offline");
+    await waitFor(online(svc), "online again");
+    expect(timer(svc).state).toBe("finished");
+
+    fake.setSeedName("seed-B");
+    fake.dropAll();
+    await waitFor(() => timer(svc).state === "idle", "reset by the new seed");
+    expect(await runs(svc)).toMatchObject([{ seedName: "fake-seed" }]);
+
+    await waitFor(online(svc), "online in seed-B");
+    await act(svc, "start");
+    fake.setSeedName("seed-C");
+    fake.dropAll();
+    await waitFor(() => svc.profiles.get("p").seedName === "seed-C", "seed-C seen");
+    expect(timer(svc).state).toBe("running");
+  });
+
+  test("the first seed a profile sees doesn't reset anything", async () => {
+    const fake = startFakeServer({ slots: SLOTS, games: GAMES });
+    const svc = startService({ db: openDatabase(":memory:"), port: 0, timing: FAST_TIMING, logEvents: false });
+    cleanups.push(() => fake.stop(), () => svc.stop());
+    svc.profiles.create({ slug: "p", server: fake.address, slots: ["Jox_Peggle"], enabled: false });
+    svc.timers.action("p", "start");
+    svc.timers.action("p", "finish");
+    svc.profiles.setEnabled("p", true);
+    await waitFor(() => svc.profiles.get("p").seedName === "fake-seed", "first seed");
+    expect(timer(svc).state).toBe("finished");
+  });
+
+  test("migration: a timer that was already finished becomes the first run", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ap-feed-"));
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    const path = join(dir, "ap-feed.db");
+    const db1 = openDatabase(path);
+    const svc = startService({ db: db1, port: 0, timing: FAST_TIMING, logEvents: false });
+    svc.profiles.create({ slug: "p", server: "localhost:1", slots: ["a"], enabled: false, timerFinishWhen: "everyone" });
+    svc.stop();
+    // Roll back to schema 5 with a finished timer, as an existing install would be.
+    db1.exec(`DROP TABLE timer_runs; PRAGMA user_version = 5;
+      UPDATE profiles SET seed_name = 'old-seed';
+      INSERT INTO timers (profile_id, state, started_at, paused_ms, finished_at, finished_by)
+        SELECT id, 'finished', 1000, 500, 11000, 'Mika' FROM profiles`);
+    db1.close();
+    const db2 = openDatabase(path);
+    cleanups.push(() => db2.close());
+    expect(db2.query("SELECT seed_name, started_at, finished_at, elapsed_ms, finished_by, finish_when FROM timer_runs").all()).toEqual([
+      { seed_name: "old-seed", started_at: 1000, finished_at: 11000, elapsed_ms: 9500, finished_by: "Mika", finish_when: "everyone" },
+    ]);
+  });
+});
