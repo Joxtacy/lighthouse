@@ -150,6 +150,10 @@ export function sceneRoutes(scenes: SceneCategoryService, twitch: TwitchAuth | n
     },
     // For the Stream Deck: curl -fsS -X POST http://host:8080/api/scenes/apply
     "/api/scenes/apply": { POST: h(async () => json(await scenes.applyNow()), authed) },
+    // An Archipelago game's Twitch category (game name URL-encoded), for scenes mapped to "the game of my slot N".
+    "/api/games/:game/category": {
+      PUT: h(async (req) => json(scenes.setGameCategory(param(req, "game"), await body(req))), authed),
+    },
     "/api/twitch/categories": {
       GET: h(async (req) => json(await scenes.searchCategories(new URL(req.url).searchParams.get("query") ?? ""))),
     },

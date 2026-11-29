@@ -14,6 +14,7 @@ setLogLevel("error");
 const OBS_TIMING: ObsTiming = { backoffBaseMs: 20, backoffMaxMs: 100, authRetryMs: 5_000, handshakeTimeoutMs: 1_000, requestTimeoutMs: 1_000 };
 const DEBOUNCE = 80;
 const SM = { id: "1229", name: "Super Metroid", boxArtUrl: "https://static-cdn.jtvnw.net/ttv-boxart/1229-52x72.jpg" };
+const ALTTP = { id: "9435", name: "The Legend of Zelda: A Link to the Past", boxArtUrl: "https://static-cdn.jtvnw.net/ttv-boxart/9435-52x72.jpg" };
 const HK = { id: "490904", name: "Hollow Knight", boxArtUrl: "https://static-cdn.jtvnw.net/ttv-boxart/490904-52x72.jpg" };
 
 describe("suggestion matching", () => {
@@ -70,7 +71,7 @@ describe("Twitch category per OBS scene", () => {
       sceneDebounceMs: DEBOUNCE,
     });
     service.profiles.create({ slug: "solo", name: "Solo", server: ap.address, slots: ["Mika", "Sora"] });
-    await waitFor(() => service.manager.myGames().length === 2, "AP games known");
+    await waitFor(() => service.scenes.view().games.every((g) => g.game !== null), "AP games known");
     await waitFor(() => obs.identifiedClients === 1, "OBS connected");
   });
   afterAll(() => {
@@ -90,7 +91,10 @@ describe("Twitch category per OBS scene", () => {
     expect(v.twitch).toEqual({ state: "unlinked" });
     expect(v.auto).toBe(true);
     expect(v.scenes.map((s: { name: string }) => s.name)).toEqual(["Starting soon", "Super Metroid", "Hollow Knight", "A/B test"]);
-    expect(v.apGames.map((g: { game: string }) => g.game)).toEqual(["A Link to the Past", "Hollow Knight"]);
+    expect(v.games.map((g: { slot: number; slotName: string; game: string }) => [g.slot, g.slotName, g.game])).toEqual([
+      [1, "Mika", "A Link to the Past"],
+      [2, "Sora", "Hollow Knight"],
+    ]);
     expect(await call("GET", "/api/twitch/categories?query=metroid")).toMatchObject({ status: 409 });
   });
 
@@ -111,11 +115,12 @@ describe("Twitch category per OBS scene", () => {
     expect((await call("GET", "/api/twitch/categories?query=")).body).toEqual([]);
     // GET /api/scenes starts the background searches for AP games.
     await view();
-    await waitFor(() => service.scenes.view().apGames.every((g) => g.matches.length > 0), "AP game matches");
+    await waitFor(() => service.scenes.view().games.every((g) => g.category !== null), "AP games' categories guessed");
     const v = await view();
-    expect(v.apGames).toEqual([
-      { game: "A Link to the Past", matches: [{ id: "9435", name: "The Legend of Zelda: A Link to the Past", boxArtUrl: "https://static-cdn.jtvnw.net/ttv-boxart/9435-52x72.jpg" }] },
-      { game: "Hollow Knight", matches: [HK] },
+    // Twitch's best match is used straight away, remembered as unconfirmed.
+    expect(v.games).toEqual([
+      { slot: 1, slotName: "Mika", game: "A Link to the Past", category: ALTTP, confirmed: false, matches: [ALTTP] },
+      { slot: 2, slotName: "Sora", game: "Hollow Knight", category: HK, confirmed: false, matches: [HK] },
     ]);
     const hk = v.scenes.find((s: { name: string }) => s.name === "Hollow Knight");
     expect(hk.suggestion).toEqual({ game: "Hollow Knight", category: HK });
@@ -220,6 +225,51 @@ describe("Twitch category per OBS scene", () => {
     expect((await view()).obs.currentScene).toBe("Hollow Knight");
   });
 
+  test("a scene mapped to my slot's game sends that game's category", async () => {
+    expect(await call("PUT", scenePath("Starting soon"), { slot: 1 })).toMatchObject({ status: 200, body: { scene: "Starting soon", kind: "slot", slot: 1 } });
+    twitch.patches.length = 0;
+    obs.switchScene("Starting soon");
+    await waitFor(() => twitch.patches.length === 1, "slot 1's game sent");
+    expect(twitch.patches[0]!.gameId).toBe(ALTTP.id);
+    const v = await view();
+    expect(v.scenes.find((s: { name: string }) => s.name === "Starting soon")).toMatchObject({ kind: "slot", slot: 1, game: "A Link to the Past", category: ALTTP });
+    expect(v.lastChange).toMatchObject({ scene: "Starting soon", game: "A Link to the Past", category: ALTTP, ok: true });
+    expect(await call("PUT", scenePath("x"), { slot: 0 })).toMatchObject({ status: 400 });
+  });
+
+  test("correcting a game's category confirms it and applies it while its scene is on program", async () => {
+    twitch.patches.length = 0;
+    const res = await call("PUT", `/api/games/${encodeURIComponent("A Link to the Past")}/category`, SM);
+    expect(res).toMatchObject({ status: 200, body: { game: "A Link to the Past", category: SM, confirmed: true } });
+    await waitFor(() => twitch.patches.length === 1, "corrected category sent");
+    expect(twitch.patches[0]!.gameId).toBe(SM.id);
+    expect((await view()).games[0]).toMatchObject({ game: "A Link to the Past", category: SM, confirmed: true });
+  });
+
+  test("a slot the active profile doesn't have leaves the category alone, and Apply now says why", async () => {
+    await call("PUT", scenePath("A/B test"), { slot: 3 });
+    twitch.patches.length = 0;
+    obs.switchScene("A/B test");
+    await Bun.sleep(DEBOUNCE * 2);
+    await service.scenes.settled();
+    expect(twitch.patches).toHaveLength(0);
+    expect(await call("POST", "/api/scenes/apply")).toMatchObject({ status: 409, body: { error: expect.stringContaining("no slot 3") } });
+  });
+
+  test("making another profile active sends its slot's game as soon as it's known", async () => {
+    obs.switchScene("Starting soon"); // slot 1: Mika → A Link to the Past → (corrected) Super Metroid, already set
+    await Bun.sleep(DEBOUNCE * 2);
+    await service.scenes.settled();
+    twitch.patches.length = 0;
+    service.profiles.create({ slug: "other", name: "Other", server: ap.address, slots: ["Sora"] });
+    expect(await call("POST", "/api/profiles/other/activate")).toMatchObject({ status: 200 });
+    // Slot 1 is now Sora, whose game (Hollow Knight) is known once the new profile has connected.
+    await waitFor(() => twitch.patches.length === 1, "the new profile's slot 1 game sent");
+    expect(twitch.patches[0]!.gameId).toBe(HK.id);
+    expect((await view()).games.map((g: { slotName: string; game: string }) => [g.slotName, g.game])).toEqual([["Sora", "Hollow Knight"]]);
+    await call("POST", "/api/profiles/solo/activate");
+  });
+
   test("unlinking", async () => {
     expect(await call("DELETE", "/api/twitch/link")).toMatchObject({ status: 204 });
     expect((await view()).twitch).toEqual({ state: "unlinked" });
@@ -238,6 +288,34 @@ describe("without OBS and Twitch configured", () => {
       expect((await fetch(`${service.url}/api/twitch/categories?query=x`)).status).toBe(409);
     } finally {
       service.stop();
+    }
+  });
+});
+
+describe("migration 8", () => {
+  test("existing scene → category mappings are kept", () => {
+    const { mkdtempSync, rmSync } = require("node:fs") as typeof import("node:fs");
+    const { join } = require("node:path") as typeof import("node:path");
+    const { tmpdir } = require("node:os") as typeof import("node:os");
+    const dir = mkdtempSync(join(tmpdir(), "lighthouse-"));
+    try {
+      const path = join(dir, "lighthouse.db");
+      const db1 = openDatabase(path);
+      // Roll back to schema 7 with one mapping, as an existing install would be.
+      db1.exec(`DROP TABLE scene_mappings; DROP TABLE game_categories;
+        CREATE TABLE scene_categories (scene_name TEXT PRIMARY KEY, game_id TEXT NOT NULL, game_name TEXT NOT NULL,
+          box_art_url TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL);
+        INSERT INTO scene_categories VALUES ('BRB', '509658', 'Just Chatting', 'https://example.com/a.jpg', 1000);
+        PRAGMA user_version = 7;`);
+      db1.close();
+      const db2 = openDatabase(path);
+      expect(db2.query("SELECT scene_name, kind, game_id, game_name, box_art_url, slot, updated_at FROM scene_mappings").all()).toEqual([
+        { scene_name: "BRB", kind: "category", game_id: "509658", game_name: "Just Chatting", box_art_url: "https://example.com/a.jpg", slot: null, updated_at: 1000 },
+      ]);
+      expect(db2.query("SELECT count(*) AS n FROM sqlite_master WHERE name = 'scene_categories'").get()).toEqual({ n: 0 });
+      db2.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

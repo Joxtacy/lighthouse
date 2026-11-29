@@ -100,6 +100,29 @@ const MIGRATIONS = [
      box_art_url TEXT NOT NULL DEFAULT '',
      updated_at  INTEGER NOT NULL
    )`,
+  // Category from my slot's game: a scene maps to a fixed category or to "the game of my slot N" (in the
+  // active profile); each Archipelago game's Twitch category is remembered. Existing mappings are kept.
+  `CREATE TABLE scene_mappings (
+     scene_name  TEXT PRIMARY KEY,
+     kind        TEXT NOT NULL CHECK (kind IN ('category', 'slot')),
+     game_id     TEXT,                 -- kind 'category': the Twitch category
+     game_name   TEXT,
+     box_art_url TEXT,
+     slot        INTEGER,              -- kind 'slot': 1-based slot in the active profile's slot list
+     updated_at  INTEGER NOT NULL,
+     CHECK ((kind = 'category' AND game_id IS NOT NULL AND game_name IS NOT NULL) OR (kind = 'slot' AND slot >= 1))
+   );
+   INSERT INTO scene_mappings (scene_name, kind, game_id, game_name, box_art_url, updated_at)
+     SELECT scene_name, 'category', game_id, game_name, box_art_url, updated_at FROM scene_categories;
+   DROP TABLE scene_categories;
+   CREATE TABLE game_categories (
+     ap_game     TEXT PRIMARY KEY,     -- Archipelago game name, e.g. "A Link to the Past"
+     game_id     TEXT NOT NULL,        -- its Twitch category
+     game_name   TEXT NOT NULL,
+     box_art_url TEXT NOT NULL DEFAULT '',
+     confirmed   INTEGER NOT NULL DEFAULT 0 CHECK (confirmed IN (0, 1)),  -- 0: Twitch's best match, not checked yet
+     updated_at  INTEGER NOT NULL
+   )`,
 ];
 
 /** Opens (creating if needed) the database and applies pending migrations. Use ":memory:" for tests. */

@@ -15,7 +15,7 @@ import { RunStore } from "./timer/runs.ts";
 import { TimerStore } from "./timer/store.ts";
 import { SettingsStore } from "./settings.ts";
 import { DEFAULT_OBS_TIMING, ObsClient, type ObsTiming } from "./obs/client.ts";
-import { SceneCategoryService } from "./scenes/service.ts";
+import { SceneCategoryService, type ActiveGames } from "./scenes/service.ts";
 import { SceneStore } from "./scenes/store.ts";
 import { TwitchApi, TWITCH_ENDPOINTS, type TwitchEndpoints } from "./twitch/api.ts";
 import { TwitchAuth, type TwitchAuthOptions } from "./twitch/auth.ts";
@@ -65,7 +65,23 @@ export function startService(opts: ServiceOptions): Service {
   const twitch = opts.twitch
     ? new TwitchAuth(new TwitchApi(opts.twitch.clientId, opts.twitch.endpoints ?? TWITCH_ENDPOINTS), new TwitchLinkStore(opts.db), log.child("twitch"), opts.twitch)
     : null;
-  const scenes = new SceneCategoryService(new SceneStore(opts.db), obs, twitch, () => manager.myGames(), log.child("scenes"), {
+  // The active profile's slots and their games, for scenes mapped to "the game of my slot N".
+  const activeGames: ActiveGames = {
+    slots() {
+      const slug = profiles.activeSlug();
+      const p = slug ? store.get(slug) : undefined;
+      if (!slug || !p) return [];
+      return p.slots.map((name, i) => ({ slot: i + 1, name, game: manager.slotGame(slug, name) }));
+    },
+    onChange(fn) {
+      const offActive = profiles.on("active", () => fn());
+      const offStatus = manager.on("status", ({ slug }) => {
+        if (slug === profiles.activeSlug()) fn();
+      });
+      return () => (offActive(), offStatus());
+    },
+  };
+  const scenes = new SceneCategoryService(new SceneStore(opts.db), obs, twitch, activeGames, log.child("scenes"), {
     debounceMs: opts.sceneDebounceMs,
   });
   const http = startHttp({ port: opts.port, hub, profiles: store, service: profiles, timers, scenes, twitch, log, adminToken: opts.adminToken });

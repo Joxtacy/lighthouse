@@ -42,13 +42,10 @@ export class Room implements Resolver {
     return [...this.slotInfo].filter(([, info]) => ((info.type ?? 1) & 1) === 1).map(([id]) => id);
   }
 
-  /** Games of my own player slots (not groups). Empty until a connection has received slot_info. */
-  myGames(): string[] {
-    const games = new Set<string>();
-    for (const info of this.slotInfo.values()) {
-      if (this.myNames.has(info.name) && ((info.type ?? 1) & 1) === 1 && info.game) games.add(info.game);
-    }
-    return [...games];
+  /** The game a slot plays, by slot name. Null until a connection has received slot_info. */
+  gameOf(name: string): string | null {
+    for (const info of this.slotInfo.values()) if (info.name === name) return info.game || null;
+    return null;
   }
 
   slotIdByName(name: string): number | null {

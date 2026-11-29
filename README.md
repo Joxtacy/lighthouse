@@ -172,6 +172,10 @@ When you switch scenes in OBS, Lighthouse sets your Twitch stream category to ma
 
 - The admin page lists OBS's scenes. **Set category** opens a picker with Twitch's matches for your slots' games first, plus a search box. Use it to correct games whose names differ on Twitch, e.g. *A Link to the Past* → *The Legend of Zelda: A Link to the Past*.
 - **Suggested:** a scene named after one of your slots' games (e.g. "Hollow Knight" or "SM64 – Super Mario 64") shows that game's best Twitch match with an **Accept** button. Nothing is saved until you accept.
+- **Follow a slot:** a scene can be set to **Slot N's game** instead of a fixed category: the game of your Nth slot in the active profile (in the order of its **Slot names**). Made for scenes that show whichever game you're on, like `Playing Game 1` / `Playing Game 2` with a nested game capture: they get the right category in every multiworld, with nothing to set per session. List the slot you show in `Playing Game 1` first, `Playing Game 2`'s second.
+  - **Your games**, under the scene list, shows the active profile's slots with their games and Twitch categories. The first time a game comes up, Lighthouse uses Twitch's best match straight away and marks it **unconfirmed**. **Confirm** it, or **Change** it to the right one. Each game's category is remembered for every future multiworld, so a game needs fixing once at most.
+  - The category is left alone while the slot's game isn't known yet (the profile hasn't connected), and set as soon as it is. Making another profile active switches to its slot's game at once.
+  - Nested scenes (e.g. `[S] Game 1` inside `Playing Game 1`) need nothing: only the scene on program counts, so leave them without a category.
 - **Switching:** once a scene with a category has been on program for 3 seconds, the category changes. Clicking quickly through several scenes only changes it once. Studio mode's preview doesn't count, only the program scene.
 - **Auto switch** turns the switching off and on (the mapping is kept). **Apply now** re-sends the current scene's category, e.g. after you changed it by hand on Twitch.
 - **Renamed scenes** keep their category if Lighthouse is connected to OBS at the time. Renamed while it's offline, the old name stays in the list as "not in OBS now", with a Remove button.
@@ -259,8 +263,9 @@ Every request and response body is JSON. Errors come back as `{ "error": "messag
 | GET | `/overlay/:slug/progress` | Progress page |
 | POST 🔒 | `/api/profiles/:slug/wake` | Wake the profile's WebHost room (requests its room page). 400 without a room URL; 502 if the room page can't be reached. |
 | GET | `/api/profiles/:slug/stream` | Server-Sent Events for the overlay (see below) |
-| GET | `/api/scenes` | Twitch category per OBS scene: OBS and Twitch status, auto switch, the last change, the scenes with their categories and suggestions, and your slots' games with their Twitch matches. Never includes tokens. |
-| PUT 🔒 | `/api/scenes/:name/category` | Maps a scene (URL-encoded name) to `{id, name, boxArtUrl?}`, a Twitch category. Applied at once if it's the current scene. |
+| GET | `/api/scenes` | Twitch category per OBS scene: OBS and Twitch status, auto switch, the last change, the scenes (`kind` `none`, `category` or `slot`, with `slot`, the slot's `game` and the resolved `category`) and suggestions, and `games`: the active profile's slots with their game, its Twitch category, whether that's `confirmed`, and Twitch's matches. Never includes tokens. |
+| PUT 🔒 | `/api/scenes/:name/category` | Maps a scene (URL-encoded name) to a Twitch category `{id, name, boxArtUrl?}`, or to `{slot: N}`, the game of your Nth slot in the active profile. Applied at once if it's the current scene. |
+| PUT 🔒 | `/api/games/:game/category` | Remembers (and confirms) an Archipelago game's Twitch category `{id, name, boxArtUrl?}` (game name URL-encoded). Applied at once if a slot scene on program shows that game. |
 | DELETE 🔒 | `/api/scenes/:name/category` | Removes the mapping. 204, or 404 if the scene had none. |
 | POST 🔒 | `/api/scenes/auto/:action` | `on`, `off` or `toggle`. Returns `{auto}`. Turning it on applies the current scene. |
 | POST 🔒 | `/api/scenes/apply` | Sends the current scene's category now. 409 if OBS isn't connected, the scene has no category, or Twitch isn't linked; 502 if Twitch refuses. |

@@ -360,7 +360,7 @@ describe("past runs", () => {
     svc.profiles.create({ slug: "p", server: "localhost:1", slots: ["a"], enabled: false, timerFinishWhen: "everyone" });
     svc.stop();
     // Roll back to schema 5 with a finished timer, as an existing install would be (later migrations' tables gone).
-    db1.exec(`DROP TABLE timer_runs; DROP TABLE settings; DROP TABLE twitch_auth; DROP TABLE scene_categories; PRAGMA user_version = 5;
+    db1.exec(`DROP TABLE timer_runs; DROP TABLE settings; DROP TABLE twitch_auth; DROP TABLE scene_mappings; DROP TABLE game_categories; PRAGMA user_version = 5;
       UPDATE profiles SET seed_name = 'old-seed';
       INSERT INTO timers (profile_id, state, started_at, paused_ms, finished_at, finished_by)
         SELECT id, 'finished', 1000, 500, 11000, 'Mika' FROM profiles`);

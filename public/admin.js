@@ -598,17 +598,59 @@
       : h("span", { class: "last-change failed" }, `Couldn't set ${c.category.name} at ${clock(c.at)}: ${c.error}`);
   }
 
+  /** What a scene is set to: nothing, a fixed category, or "Slot N's game" with what that resolves to now. */
+  function targetParts(s) {
+    if (s.kind === "none") return [h("span", { class: "none" }, "No category: leaves it alone")];
+    if (s.kind === "category") return [boxart(s.category), s.category.name];
+    const parts = [h("span", { class: "slot-tag" }, `Slot ${s.slot}'s game`)];
+    if (!s.game) parts.push(h("span", { class: "none" }, "not known yet"));
+    else if (!s.category) parts.push(h("span", { class: "none" }, `${s.game}: no category yet`));
+    else {
+      const same = s.category.name.toLowerCase() === s.game.toLowerCase();
+      parts.push(boxart(s.category), h("span", {}, s.category.name, same ? null : h("span", { class: "muted" }, ` (${s.game})`)));
+    }
+    return parts;
+  }
+
+  /** The active profile's slots: each game and its remembered Twitch category. */
+  function renderGames(v) {
+    if (!v.games.length) return null; // no active profile
+    const rows = v.games.map((g) => {
+      const enc = encodeURIComponent(g.game || `slot-${g.slot}`);
+      return h("li", { class: "scene-row" },
+        h("span", { class: "scene-name" }, `Slot ${g.slot}: ${g.slotName}`,
+          h("span", { class: "muted game-of" }, g.game ? ` · ${g.game}` : " · game not known yet")),
+        h("span", { class: "scene-cat" },
+          ...(g.category
+            ? [boxart(g.category), g.category.name, g.confirmed ? null : h("span", { class: "badge", title: "Twitch's best match; confirm or change it" }, "unconfirmed")]
+            : [h("span", { class: "none" }, g.game ? "no category yet" : "")])),
+        h("span", { class: "scene-actions" },
+          g.game && g.category && !g.confirmed
+            ? h("button", { type: "button", class: "small", "data-action": `game-confirm-${enc}`, onclick: () => saveGame(g.game, g.category) }, "Confirm")
+            : null,
+          g.game
+            ? h("button", { type: "button", class: "small", "data-action": `game-set-${enc}`,
+              onclick: () => openPicker({ kind: "game", game: g.game, category: g.category }) }, g.category ? "Change" : "Set category")
+            : null));
+    });
+    return h("div", { class: "games" },
+      h("h3", {}, "Your games (active profile)"),
+      h("ul", { class: "scene-list", "aria-label": "Your games" }, ...rows),
+      h("p", { class: "hint" }, "Scenes set to “Slot N's game” use these. Each game's category is remembered for every future multiworld."));
+  }
+
   function renderSceneRow(s) {
     const enc = encodeURIComponent(s.name);
     return h("li", { class: "scene-row" + (s.current ? " current" : "") + (s.live ? "" : " gone") },
       h("span", { class: "scene-name" }, s.name,
         s.current ? h("span", { class: "badge on" }, "on program") : null,
         s.live ? null : h("span", { class: "badge" }, "not in OBS now")),
-      h("span", { class: "scene-cat" },
-        ...(s.category ? [boxart(s.category), s.category.name] : [h("span", { class: "none" }, "No category: leaves it alone")])),
+      h("span", { class: "scene-cat" }, ...targetParts(s)),
       h("span", { class: "scene-actions" },
-        s.live ? h("button", { type: "button", class: "small", "data-action": `scene-set-${enc}`, onclick: () => openPicker(s) }, s.category ? "Change" : "Set category") : null,
-        s.category ? h("button", { type: "button", class: "small danger", "data-action": `scene-clear-${enc}`, onclick: () => clearScene(s) }, s.live ? "Clear" : "Remove") : null),
+        s.live ? h("button", { type: "button", class: "small", "data-action": `scene-set-${enc}`,
+          onclick: () => openPicker({ kind: "scene", name: s.name, slot: s.slot, category: s.kind === "category" ? s.category : null }) },
+          s.kind === "none" ? "Set category" : "Change") : null,
+        s.kind !== "none" ? h("button", { type: "button", class: "small danger", "data-action": `scene-clear-${enc}`, onclick: () => clearScene(s) }, s.live ? "Clear" : "Remove") : null),
       s.suggestion
         ? h("span", { class: "suggestion" },
           "Suggested: ", boxart(s.suggestion.category), h("strong", {}, s.suggestion.category.name), ` (your AP game ${s.suggestion.game})`,
@@ -626,8 +668,9 @@
       ? h("ul", { class: "scene-list", "aria-label": "Scenes" }, ...v.scenes.map(renderSceneRow))
       : h("p", { class: "muted" }, v.obs.state === "not-configured" ? "Set OBS_URL and OBS_PASSWORD to list OBS's scenes here." : "Scenes appear here when OBS is connected.");
     const hint = h("p", { class: "hint" },
-      "When a scene with a category has been on program for 3 seconds, the Twitch category changes to match. Scenes without one leave it alone.");
-    return [status, controls, list, hint];
+      "When a scene with a category has been on program for 3 seconds, the Twitch category changes to match. Scenes without one leave it alone. " +
+      "A scene can also follow “Slot N's game”: the game of your Nth slot in the active profile.");
+    return [status, controls, list, hint, renderGames(v)];
   }
 
   async function refreshScenes() {
@@ -687,6 +730,15 @@
     refreshScenes();
   }
 
+  async function saveGame(game, category) {
+    try {
+      await api("PUT", `/api/games/${encodeURIComponent(game)}/category`, category);
+    } catch (err) {
+      alert(err.message);
+    }
+    refreshScenes();
+  }
+
   async function clearScene(s) {
     try {
       await api("DELETE", `/api/scenes/${encodeURIComponent(s.name)}/category`);
@@ -696,24 +748,41 @@
     refreshScenes();
   }
 
-  // Category picker: matches for my AP games first, then a free Twitch search.
-  let pickerScene = null;
+  // Category picker, for a scene ({ kind: "scene", name, slot, category }) or an AP game ({ kind: "game", game, category }).
+  // Scenes can also be set to "Slot N's game". Then matches for my AP games, then a free Twitch search.
+  let picker = null;
   let searchTimer = null;
   let searchSeq = 0;
   const query = $("category-query");
   const results = $("category-results");
   const pickerStatus = $("category-status");
+  const slotsEl = $("category-slots");
 
   function optionList(cats) {
     return h("ul", { class: "cat-options" }, ...cats.map((c) =>
-      h("li", {}, h("button", { type: "button", class: "cat-option", "aria-current": String(pickerScene?.category?.id === c.id),
+      h("li", {}, h("button", { type: "button", class: "cat-option", "aria-current": String(picker?.category?.id === c.id),
         onclick: () => pick(c) }, boxart(c), c.name))));
   }
 
+  function renderSlotOptions() {
+    if (picker.kind !== "scene") return [];
+    // The active profile's slots; without one, the first two slots.
+    const slots = scenes?.games?.length ? scenes.games : [{ slot: 1 }, { slot: 2 }];
+    return [
+      h("h3", {}, "Follow a slot"),
+      h("ul", { class: "cat-options" }, ...slots.map((g) =>
+        h("li", {}, h("button", { type: "button", class: "cat-option", "aria-current": String(picker.slot === g.slot),
+          onclick: () => pickSlot(g.slot) },
+          h("span", { class: "slot-tag" }, `Slot ${g.slot}'s game`),
+          g.slotName ? h("span", { class: "muted" }, `now ${g.slotName}${g.game ? `: ${g.game}` : ""}`) : null)))),
+      h("h3", {}, "Or a fixed Twitch category"),
+    ];
+  }
+
   function showSuggestions() {
-    const games = (scenes?.apGames || []).filter((g) => g.matches.length);
+    const games = (scenes?.games || []).filter((g) => g.matches.length && (picker.kind === "scene" || g.game === picker.game));
     pickerStatus.textContent = games.length ? "" : "Type to search Twitch's categories.";
-    results.replaceChildren(...games.flatMap((g) => [h("h3", {}, `From your AP game ${g.game}`), optionList(g.matches.slice(0, 3))]));
+    results.replaceChildren(...games.flatMap((g) => [h("h3", {}, `Matches for ${g.game}`), optionList(g.matches.slice(0, picker.kind === "game" ? 5 : 3))]));
   }
 
   async function search(q) {
@@ -729,9 +798,10 @@
     }
   }
 
-  function openPicker(s) {
-    pickerScene = s;
-    $("category-title").textContent = `Category for “${s.name}”`;
+  function openPicker(target) {
+    picker = target;
+    $("category-title").textContent = target.kind === "scene" ? `Category for scene “${target.name}”` : `Twitch category for ${target.game}`;
+    slotsEl.replaceChildren(...renderSlotOptions());
     const linked = scenes?.twitch.state === "linked";
     query.value = "";
     query.disabled = !linked;
@@ -745,9 +815,16 @@
   }
 
   async function pick(c) {
-    const name = pickerScene.name;
+    const target = picker;
     categoryDialog.close();
-    await saveScene(name, c);
+    if (target.kind === "scene") await saveScene(target.name, c);
+    else await saveGame(target.game, c);
+  }
+
+  async function pickSlot(slot) {
+    const name = picker.name;
+    categoryDialog.close();
+    await saveScene(name, { slot });
   }
 
   query.addEventListener("input", () => {
@@ -764,7 +841,7 @@
   categoryDialog.addEventListener("close", () => {
     clearTimeout(searchTimer);
     searchSeq++;
-    pickerScene = null;
+    picker = null;
   });
 
   refresh();

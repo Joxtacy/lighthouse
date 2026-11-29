@@ -465,7 +465,7 @@ This is global, not per profile: there is one OBS and one Twitch channel.
   - `SceneListChanged`, `SceneNameChanged` `{ sceneUuid, oldSceneName, sceneName }`: keep the admin page's scene list current.
 - Requests (`op 6` `{ requestType, requestId, requestData }` → `op 7` `{ requestStatus: { result, code, comment }, responseData }`): `GetSceneList` (`currentProgramSceneName`, `scenes[]`), sent once after Identified.
 - Checked on my PC 2026-11-29: OBS 33.0.3 (Flatpak) reports obs-websocket 5.7.6, `rpcVersion` 1, authentication on.
-- Scene order: OBS gives `sceneIndex` 0 to the **bottom** scene of the Scenes dock, so the list is sorted by `sceneIndex` descending to match the dock. (*Verify* against real OBS.)
+- Scene order: OBS gives `sceneIndex` 0 to the **bottom** scene of the Scenes dock, so the list is sorted by `sceneIndex` descending to match the dock (confirmed against my OBS 2026-11-29).
 - A failed `PATCH` forgets "the last category set", since a timed-out request may still have gone through; the next mapped scene is always sent.
 - Close codes: 4009 authentication failed (show "wrong OBS password", retry only every 5 min like AP refusals), 4011 session invalidated (don't auto-reconnect).
 - Lighthouse only reads: it never sends a request that changes OBS.
@@ -696,6 +696,40 @@ The timer and mode buttons use `active` in place of the slug, so they never need
 1. **Should activating disable the other profiles?** Yes: only the game being played connects, and nothing retries in the background. The alternative leaves the other profiles' enabled state alone. That's only useful for following two multiworlds at once, which nothing on stream shows.
 2. **Name: `active` or `live`?** `active`: "live" reads like being live on Twitch, and the Twitch feature already talks about the scene "on program".
 3. **An explicit "deactivate"** (no active profile, so the overlays go empty)? No: hiding the OBS sources or switching scenes does that already, and disabling the active profile stops its connections.
+
+## Category from my slot's game
+
+Planned and built 2026-11-29, as an extension of "Twitch category per OBS scene".
+
+### Why
+
+My scenes don't name games: `Playing Game 1` and `Playing Game 2` each nest an `[S] Game 1` / `[S] Game 2` scene with a game capture, and which game that is changes with every multiworld. A fixed scene → category mapping would need redoing per multiworld.
+
+### How it works
+
+- A scene can be mapped to **"the game of my slot N"** (1-based, in the order of the **active profile**'s slot names), besides a fixed category or nothing.
+- When such a scene goes on program: active profile → its Nth slot name → that slot's game (from `slot_info`, which the service has once the profile connected) → the game's Twitch category.
+- **Game → category is remembered per Archipelago game** (`game_categories`), across profiles and multiworlds. The first time a game comes up, the service searches Twitch and uses the best match straight away, stored as **unconfirmed**. The admin page lists the active profile's games with their categories; **Change** (pick another) or **Confirm** marks it confirmed. *Decided:* use the best match straight away rather than waiting for confirmation (most games match on the first try; a bad match is visible in the admin page).
+- **Left alone** (category unchanged): no active profile, no Nth slot, the slot's game not known yet, no Twitch match.
+- **Re-checked** (the current scene is applied again, still deduplicated by "the last category set") when: the active profile changes; the active profile's slots connect (the game becomes known); a game's category is changed while its scene is on program.
+- Nested scenes need nothing: only the program scene counts, and `[S] …` scenes are never on program. They just stay unmapped.
+- The convention on my side: each profile lists the slot shown in `Playing Game 1` first, `Playing Game 2`'s second.
+
+### API (changes)
+
+- `PUT /api/scenes/:name/category` also accepts `{ "slot": N }`. Scene mappings are `{ scene, kind: "category", category }` or `{ scene, kind: "slot", slot }`.
+- `GET /api/scenes`:
+  - each scene: `kind` (`none` | `category` | `slot`), `slot`, `game` (the slot's game, when known), `category` (the fixed category, or the one the slot's game resolves to);
+  - `apGames` is replaced by **`games`**: the active profile's slots in order, `{ slot, slotName, game, category, confirmed, matches }`.
+- New: `PUT 🔒 /api/games/:game/category` with `{ id, name, boxArtUrl }` remembers (and confirms) a game's category.
+
+### Data model (migration 8)
+
+```
+scene_mappings   scene_name pk, kind ('category' | 'slot'), game_id, game_name, box_art_url (category),
+                 slot (slot, ≥ 1), updated_at          -- replaces scene_categories, whose rows are copied over
+game_categories  ap_game pk, game_id, game_name, box_art_url, confirmed 0/1, updated_at
+```
 
 ## Working agreements
 

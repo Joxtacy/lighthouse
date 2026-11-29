@@ -152,3 +152,11 @@ dialog::backdrop { background: rgba(5, 10, 18, .7); }
 #active-urls .url { margin: 0; }
 #active-urls .url button { min-width: 11.5rem; }
 .card.active { border-color: var(--teal); }
+
+/* Category from my slot's game */
+.slot-tag { font-size: .8rem; padding: .05rem .45rem; border-radius: 999px; border: 1px solid var(--teal); color: var(--teal); white-space: nowrap; }
+.games { margin-top: 1rem; }
+.games h3 { margin: 0 0 .3rem; font-size: 1rem; color: var(--sand); }
+.game-of { font-weight: 400; }
+#category-slots h3 { margin: .2rem 0 .3rem; font-size: .9rem; color: var(--muted); font-weight: 400; }
+#category-slots .cat-options { margin-bottom: .6rem; }
