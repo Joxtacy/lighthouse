@@ -1,13 +1,15 @@
-# lighthouse for a homelab (Portainer CE stack / GitOps). Copy into your homelab repo and adjust.
+# lighthouse for a homelab: a Portainer stack, or plain `docker compose up -d`.
 #
-# Portainer builds the image from this repository's Git URL (Docker supports remote build contexts),
-# so the homelab repo doesn't need the source. Alternatively build and push an image yourself and use
-# `image:` instead of `build:`.
+# Uses the image CI publishes to GHCR from main (ghcr.io/joxtacy/lighthouse). Set TAG to a
+# `sha-<commit>` tag to pin a build. Settings come from the stack's environment variables (or a .env
+# next to this file); secrets go there, never in this file.
 services:
   lighthouse:
-    build:
-      context: https://github.com/<you>/lighthouse.git#main
-    # image: ghcr.io/<you>/lighthouse:latest
+    image: ghcr.io/joxtacy/lighthouse:${TAG:-latest}
+    pull_policy: always
+    # Or build from source instead of pulling: replace the two lines above with
+    # build:
+    #   context: https://github.com/Joxtacy/lighthouse.git#main
     container_name: lighthouse
     restart: unless-stopped
     ports:

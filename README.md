@@ -52,7 +52,9 @@ docker build -t lighthouse .
 docker run -d --name lighthouse -p 8080:8080 -v lighthouse-data:/data -e ADMIN_TOKEN=change-me lighthouse
 ```
 
-`compose.example.yaml` is a stack for Portainer CE. Copy it into your homelab repo and replace `<you>` in the build URL. Docker builds straight from this repository's Git URL, so the homelab repo doesn't need the source. If you publish an image to a registry instead, use `image:` in place of `build:`. Set `LIGHTHOUSE_ADMIN_TOKEN` in the stack's environment variables.
+**Published image:** CI tests every push to `main`, then publishes `ghcr.io/joxtacy/lighthouse:latest` and a `sha-<commit>` tag (`.github/workflows/image.yml`, x86 only).
+
+`compose.example.yaml` is a stack for Portainer CE (or plain `docker compose up -d`). It pulls the published image. Set `TAG` to a `sha-…` tag to pin a build. Set `LIGHTHOUSE_ADMIN_TOKEN` in the stack's environment variables, plus the OBS and Twitch settings if you use them. To update, redeploy the stack with "re-pull image" (Portainer) or `docker compose pull && docker compose up -d`. To build from source instead, the file shows the `build:` lines to use.
 
 **Volume:** `/data` holds `lighthouse.db` plus its `-wal` and `-shm` files. A named volume gets the right owner automatically. For a bind mount, make the host directory writable by uid 1000 (`chown 1000:1000 <dir>`).
 
