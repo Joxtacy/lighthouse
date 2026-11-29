@@ -13,6 +13,12 @@ import { TimerService } from "./timer/service.ts";
 import { ProgressService } from "./progress/service.ts";
 import { RunStore } from "./timer/runs.ts";
 import { TimerStore } from "./timer/store.ts";
+import { DEFAULT_OBS_TIMING, ObsClient, type ObsTiming } from "./obs/client.ts";
+import { SceneCategoryService } from "./scenes/service.ts";
+import { SceneStore } from "./scenes/store.ts";
+import { TwitchApi, TWITCH_ENDPOINTS, type TwitchEndpoints } from "./twitch/api.ts";
+import { TwitchAuth, type TwitchAuthOptions } from "./twitch/auth.ts";
+import { TwitchLinkStore } from "./twitch/store.ts";
 
 export interface ServiceOptions extends Partial<ManagerOptions> {
   db: Database;
@@ -23,6 +29,11 @@ export interface ServiceOptions extends Partial<ManagerOptions> {
   historySize?: number;
   progressPollMs?: number; // tests only
   progressCatchUpMs?: number; // tests only
+  /** obs-websocket connection (OBS_URL, OBS_PASSWORD). Without it, scenes can't be followed. */
+  obs?: { url: string; password: string; timing?: ObsTiming };
+  /** Twitch app (TWITCH_CLIENT_ID). Without it, categories can't be set. */
+  twitch?: { clientId: string; endpoints?: TwitchEndpoints } & TwitchAuthOptions;
+  sceneDebounceMs?: number; // tests only
 }
 
 export interface Service {
@@ -31,6 +42,7 @@ export interface Service {
   profiles: ProfileService;
   timers: TimerService;
   progress: ProgressService;
+  scenes: SceneCategoryService;
   url: string;
   stop(): void;
 }
@@ -47,17 +59,29 @@ export function startService(opts: ServiceOptions): Service {
     const colour = process.stdout.isTTY ?? false;
     hub.on("event", ({ slug, event }) => console.log(formatEvent(slug, event, colour)));
   }
-  const http = startHttp({ port: opts.port, hub, profiles: store, service: profiles, timers, log, adminToken: opts.adminToken });
+  const obs = opts.obs ? new ObsClient(opts.obs.url, opts.obs.password, log.child("obs"), opts.obs.timing ?? DEFAULT_OBS_TIMING) : null;
+  const twitch = opts.twitch
+    ? new TwitchAuth(new TwitchApi(opts.twitch.clientId, opts.twitch.endpoints ?? TWITCH_ENDPOINTS), new TwitchLinkStore(opts.db), log.child("twitch"), opts.twitch)
+    : null;
+  const scenes = new SceneCategoryService(new SceneStore(opts.db), obs, twitch, () => manager.myGames(), log.child("scenes"), {
+    debounceMs: opts.sceneDebounceMs,
+  });
+  const http = startHttp({ port: opts.port, hub, profiles: store, service: profiles, timers, scenes, twitch, log, adminToken: opts.adminToken });
   log.info(opts.adminToken ? "admin token required for changes" : "no ADMIN_TOKEN set: anyone on the network can change profiles");
   profiles.startAll();
+  scenes.start();
+  if (!obs) log.info("OBS_URL not set: Twitch category per OBS scene is off");
+  if (!twitch) log.info("TWITCH_CLIENT_ID not set: Twitch category per OBS scene is off");
   return {
     manager,
     hub,
     profiles,
     timers,
     progress,
+    scenes,
     url: `http://localhost:${http.port}`,
     stop() {
+      scenes.stop();
       progress.stop();
       manager.stopAll();
       http.stop(true);
@@ -83,7 +107,16 @@ if (import.meta.main) {
   try {
     const db = openDatabase(config.dbPath);
     log.info("database ready", { path: config.dbPath });
-    const service = startService({ db, port: config.port, log, logEvents: config.logEvents, adminToken: config.adminToken, historySize: config.historySize });
+    const service = startService({
+      db,
+      port: config.port,
+      log,
+      logEvents: config.logEvents,
+      adminToken: config.adminToken,
+      historySize: config.historySize,
+      obs: config.obsUrl ? { url: config.obsUrl, password: config.obsPassword } : undefined,
+      twitch: config.twitchClientId ? { clientId: config.twitchClientId } : undefined,
+    });
     log.info(`admin: ${service.url}/`);
     stopOnSignals(service, log, db);
   } catch (err) {

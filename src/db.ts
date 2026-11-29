@@ -77,6 +77,29 @@ const MIGRATIONS = [
             MAX(0, t.finished_at - t.started_at - t.paused_ms), t.finished_by, p.timer_finish_when
      FROM timers t JOIN profiles p ON p.id = t.profile_id
      WHERE t.state = 'finished' AND t.started_at IS NOT NULL AND t.finished_at IS NOT NULL`,
+  // Twitch category per OBS scene: global settings, the Twitch link (one row at most) and the mapping.
+  `CREATE TABLE settings (
+     key   TEXT PRIMARY KEY,
+     value TEXT NOT NULL
+   );
+   CREATE TABLE twitch_auth (
+     id            INTEGER PRIMARY KEY CHECK (id = 1),
+     user_id       TEXT    NOT NULL,
+     login         TEXT    NOT NULL,
+     access_token  TEXT    NOT NULL,   -- plaintext; LAN-only service
+     refresh_token TEXT    NOT NULL,   -- one-time use; a Public client's expires 30 days after issue
+     expires_at    INTEGER NOT NULL,   -- access token expiry, ms since epoch
+     refreshed_at  INTEGER NOT NULL,   -- when these tokens were issued
+     scopes        TEXT    NOT NULL,   -- JSON array
+     linked_at     INTEGER NOT NULL
+   );
+   CREATE TABLE scene_categories (
+     scene_name  TEXT PRIMARY KEY,     -- OBS scene name (mapped by name, not uuid)
+     game_id     TEXT NOT NULL,        -- Twitch category id
+     game_name   TEXT NOT NULL,
+     box_art_url TEXT NOT NULL DEFAULT '',
+     updated_at  INTEGER NOT NULL
+   )`,
 ];
 
 /** Opens (creating if needed) the database and applies pending migrations. Use ":memory:" for tests. */

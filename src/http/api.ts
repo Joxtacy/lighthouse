@@ -6,6 +6,9 @@ import { SlugTakenError } from "../profiles/store.ts";
 import { TimerNotFoundError, type TimerService } from "../timer/service.ts";
 import { TIMER_ACTIONS, TimerConflictError, type TimerAction } from "../timer/timer.ts";
 import { WebHostError } from "../webhost/client.ts";
+import { ConflictError, type SceneCategoryService } from "../scenes/service.ts";
+import { TwitchError } from "../twitch/api.ts";
+import { NotLinkedError, type TwitchAuth } from "../twitch/auth.ts";
 
 type Handler = (req: Bun.BunRequest<string>) => Response | Promise<Response>;
 
@@ -34,13 +37,12 @@ export interface ApiOptions {
   adminToken?: string;
 }
 
-/** Profile and control routes for Bun.serve. */
-export function profileRoutes(profiles: ProfileService, timers: TimerService, log: Logger, opts: ApiOptions = {}) {
-  /**
-   * Wraps a handler: optional auth, and mapping of domain errors to HTTP statuses
-   * (their messages are safe to return).
-   */
-  const h = (fn: Handler, { auth = false } = {}): Handler => async (req) => {
+/**
+ * Wraps handlers: optional auth, and mapping of domain errors to HTTP statuses (their messages are safe
+ * to return).
+ */
+function handlerFactory(log: Logger, opts: ApiOptions) {
+  return (fn: Handler, { auth = false } = {}): Handler => async (req) => {
     try {
       if (auth && opts.adminToken && !bearerMatches(req, opts.adminToken)) throw new UnauthorizedError();
       return await fn(req);
@@ -50,15 +52,22 @@ export function profileRoutes(profiles: ProfileService, timers: TimerService, lo
       }
       if (err instanceof ValidationError) return error(400, err.message);
       if (err instanceof NotFoundError || err instanceof TimerNotFoundError) return error(404, err.message);
-      if (err instanceof TimerConflictError) return error(409, err.message);
+      if (err instanceof TimerConflictError || err instanceof ConflictError || err instanceof NotLinkedError) return error(409, err.message);
       if (err instanceof WebHostError) return error(502, `room page: ${err.message}`);
+      if (err instanceof TwitchError) return error(502, err.message);
       if (err instanceof SlugTakenError) return error(409, err.message);
       log.error("API request failed", { method: req.method, path: new URL(req.url).pathname, error: String(err) });
       return error(500, "internal error");
     }
   };
-  const param = (req: Bun.BunRequest<string>, name: string) => (req.params as Record<string, string>)[name]!;
-  const authed = { auth: true };
+}
+
+const param = (req: Bun.BunRequest<string>, name: string) => (req.params as Record<string, string>)[name]!;
+const authed = { auth: true };
+
+/** Profile and control routes for Bun.serve. */
+export function profileRoutes(profiles: ProfileService, timers: TimerService, log: Logger, opts: ApiOptions = {}) {
+  const h = handlerFactory(log, opts);
 
   return {
     "/api/profiles": {
@@ -106,6 +115,47 @@ export function profileRoutes(profiles: ProfileService, timers: TimerService, lo
           throw new ValidationError(`timer action must be one of ${TIMER_ACTIONS.join(", ")}`);
         }
         return json(timers.action(param(req, "slug"), action as TimerAction));
+      }, authed),
+    },
+  };
+}
+
+const AUTO_ACTIONS = ["on", "off", "toggle"] as const;
+
+/** Twitch category per OBS scene. Scene names are URL-encoded in the path. */
+export function sceneRoutes(scenes: SceneCategoryService, twitch: TwitchAuth | null, log: Logger, opts: ApiOptions = {}) {
+  const h = handlerFactory(log, opts);
+  const requireTwitch = () => {
+    if (!twitch) throw new ConflictError("Twitch isn't configured (TWITCH_CLIENT_ID)");
+    return twitch;
+  };
+  return {
+    "/api/scenes": { GET: h(() => json(scenes.view())) },
+    "/api/scenes/:name/category": {
+      PUT: h(async (req) => json(scenes.setMapping(param(req, "name"), await body(req))), authed),
+      DELETE: h((req) => {
+        scenes.deleteMapping(param(req, "name"));
+        return new Response(null, { status: 204 });
+      }, authed),
+    },
+    // For the Stream Deck: curl -fsS -X POST http://host:8080/api/scenes/auto/toggle
+    "/api/scenes/auto/:action": {
+      POST: h((req) => {
+        const action = param(req, "action");
+        if (!AUTO_ACTIONS.includes(action as (typeof AUTO_ACTIONS)[number])) throw new ValidationError('action must be "on", "off" or "toggle"');
+        return json(scenes.setAuto(action as (typeof AUTO_ACTIONS)[number]));
+      }, authed),
+    },
+    // For the Stream Deck: curl -fsS -X POST http://host:8080/api/scenes/apply
+    "/api/scenes/apply": { POST: h(async () => json(await scenes.applyNow()), authed) },
+    "/api/twitch/categories": {
+      GET: h(async (req) => json(await scenes.searchCategories(new URL(req.url).searchParams.get("query") ?? ""))),
+    },
+    "/api/twitch/link": {
+      POST: h(async () => json(await requireTwitch().startLink()), authed),
+      DELETE: h(async () => {
+        await requireTwitch().unlink();
+        return new Response(null, { status: 204 });
       }, authed),
     },
   };

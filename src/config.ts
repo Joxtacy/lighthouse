@@ -11,6 +11,11 @@ export interface Config {
   historySize: number;
   /** When set, changes (and reading a profile's password) require `Authorization: Bearer <token>`. */
   adminToken: string | undefined;
+  /** obs-websocket v5 address, e.g. ws://192.168.1.20:4455. Unset: no OBS connection. */
+  obsUrl: string | undefined;
+  obsPassword: string;
+  /** Client ID of the Twitch app (client type Public). Unset: no Twitch integration. */
+  twitchClientId: string | undefined;
 }
 
 function int(env: Record<string, string | undefined>, key: string, def: number, min: number, max: number): number {
@@ -19,6 +24,19 @@ function int(env: Record<string, string | undefined>, key: string, def: number, 
   const v = Number(raw);
   if (!Number.isInteger(v) || v < min || v > max) throw new Error(`${key} must be a whole number from ${min} to ${max} (got "${raw}")`);
   return v;
+}
+
+/** Accepts host:port too (obs-websocket only speaks plain ws on the LAN unless set up behind a proxy). */
+function obsUrl(raw: string | undefined): string | undefined {
+  const s = raw?.trim();
+  if (!s) return undefined;
+  const url = /^wss?:\/\//i.test(s) ? s : `ws://${s}`;
+  try {
+    new URL(url);
+  } catch {
+    throw new Error(`OBS_URL must be like ws://192.168.1.20:4455 (got "${raw}")`);
+  }
+  return url;
 }
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
@@ -33,5 +51,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     dbPath: env.DB_PATH ?? "data/lighthouse.db",
     adminToken: env.ADMIN_TOKEN?.trim() || undefined,
     historySize: int(env, "HISTORY_SIZE", 200, 50, 5000),
+    obsUrl: obsUrl(env.OBS_URL),
+    obsPassword: env.OBS_PASSWORD ?? "",
+    twitchClientId: env.TWITCH_CLIENT_ID?.trim() || undefined,
   };
 }

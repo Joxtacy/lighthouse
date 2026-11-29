@@ -16,6 +16,10 @@
   <p id="load-error" class="error" hidden></p>
   <p id="empty" class="muted" hidden>No profiles yet. Create one to get an overlay URL.</p>
   <ul id="profiles"></ul>
+  <section id="scenes" class="card scenes" aria-labelledby="scenes-title">
+    <h2 id="scenes-title">Twitch category per OBS scene</h2>
+    <div id="scenes-body"><p class="muted">Loading…</p></div>
+  </section>
 </main>
 
 <dialog id="edit-dialog" aria-labelledby="edit-title">
@@ -69,6 +73,17 @@
     <button type="button" id="preview-close">Close</button>
   </div>
   <div class="preview-frame"><iframe id="preview-iframe" title="Overlay preview" width="480" height="810"></iframe></div>
+</dialog>
+
+<dialog id="category-dialog" aria-labelledby="category-title">
+  <h2 id="category-title">Category</h2>
+  <label for="category-query">Search Twitch categories</label>
+  <input id="category-query" type="search" autocomplete="off" placeholder="e.g. Super Metroid">
+  <p id="category-status" class="hint" role="status"></p>
+  <div id="category-results"></div>
+  <div class="actions">
+    <button type="button" id="category-cancel">Cancel</button>
+  </div>
 </dialog>
 
 <script src="/static/admin.js"></script>

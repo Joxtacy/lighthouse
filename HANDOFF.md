@@ -1,6 +1,6 @@
 # Lighthouse (formerly AP Feed) — handoff
 
-> Renamed from ap-feed to lighthouse on 2026-11-29, as the project grows from an Archipelago feed into general stream tools (next: Twitch category per OBS scene).
+> Renamed from ap-feed to lighthouse on 2026-11-29, as the project grows from an Archipelago feed into general stream tools. Twitch category per OBS scene was added the same day.
 
 A small self-hosted service that connects to Archipelago multiworld servers on my behalf and serves a live, OBS-ready item feed. It replaces a single-file prototype (`prototype.html`, in this repo) that does everything in the browser and is configured through a long URL.
 
@@ -421,6 +421,187 @@ Added after the run timer. A progress panel: checks done out of the total, and g
 - The no-room-URL mode, from `Connected` location lists.
 - Games finished.
 - A seed change resets the progress.
+
+## Twitch category per OBS scene
+
+Planned and built 2026-11-29 (see Decisions). Verified with the fakes and `dev:fake`; not yet tried against real Twitch, and against real OBS only for the greeting (OBS was closed during the build). When I switch scenes in OBS (e.g. one scene per Archipelago game), the service sets my Twitch stream category to match. Scenes without a mapping leave the category alone.
+
+This is global, not per profile: there is one OBS and one Twitch channel.
+
+### How it fits
+
+```
+ OBS on the PC (obs-websocket v5, :4455)      Twitch (id.twitch.tv, api.twitch.tv)
+   │ CurrentProgramSceneChanged                 ▲ PATCH /helix/channels
+   │ SceneListChanged, SceneNameChanged         │ user token from the device code flow
+   ▼                                            │
+┌───────────────────────────────────────────────┴──┐
+│ lighthouse                                       │
+│                                                  │
+│  ObsClient ──► SceneCategoryService ──► Helix    │
+│                (mapping, debounce)    TwitchAuth │
+│                     ▲                            │
+│  profiles' slot_info: AP games for suggestions   │
+└──────────────────────────────────────────────────┘
+```
+
+- **The service connects to OBS**, not the other way round. It uses Bun's built-in WebSocket client and `node:crypto` for the auth hash: **no new dependency**.
+  - OBS is often not running. The client retries quietly (backoff 5 s → 60 s) and logs only state changes.
+  - Considered instead: a hidden browser source using `window.obsstudio`'s `obsSceneChanged`, which would need no OBS password or open port. Rejected because the source has to be present in every scene, and listing scenes for the admin page needs a higher page permission level.
+- **Twitch is reached over plain HTTPS** with `fetch`: device code flow, token refresh, Helix calls. No SDK.
+
+### obs-websocket v5 essentials (checked against `docs/generated/protocol.md`, obs-websocket master)
+
+- JSON over text frames, subprotocol `obswebsocket.json`. Every message is `{ op, d }`.
+- Handshake:
+  1. Server sends **Hello** (`op 0`): `obsWebSocketVersion`, `rpcVersion` (1), and `authentication: { challenge, salt }` when a password is set.
+  2. Client sends **Identify** (`op 1`): `{ rpcVersion: 1, authentication, eventSubscriptions }`. Nothing else may be sent before Identified.
+  3. Server replies **Identified** (`op 2`): `{ negotiatedRpcVersion }`.
+- Auth string: `base64(sha256(base64(sha256(password + salt)) + challenge))`.
+- Subscriptions: `Scenes` only (1 << 2), so `eventSubscriptions: 4`. Nothing high-volume.
+- Events (`op 5`, `{ eventType, eventData }`):
+  - `CurrentProgramSceneChanged` `{ sceneName, sceneUuid }`: the scene going out on stream. Studio mode's preview (`CurrentPreviewSceneChanged`) is ignored.
+  - `SceneListChanged`, `SceneNameChanged` `{ sceneUuid, oldSceneName, sceneName }`: keep the admin page's scene list current.
+- Requests (`op 6` `{ requestType, requestId, requestData }` → `op 7` `{ requestStatus: { result, code, comment }, responseData }`): `GetSceneList` (`currentProgramSceneName`, `scenes[]`), sent once after Identified.
+- Checked on my PC 2026-11-29: OBS 33.0.3 (Flatpak) reports obs-websocket 5.7.6, `rpcVersion` 1, authentication on.
+- Scene order: OBS gives `sceneIndex` 0 to the **bottom** scene of the Scenes dock, so the list is sorted by `sceneIndex` descending to match the dock. (*Verify* against real OBS.)
+- A failed `PATCH` forgets "the last category set", since a timed-out request may still have gone through; the next mapped scene is always sent.
+- Close codes: 4009 authentication failed (show "wrong OBS password", retry only every 5 min like AP refusals), 4011 session invalidated (don't auto-reconnect).
+- Lighthouse only reads: it never sends a request that changes OBS.
+
+### Twitch essentials (checked against dev.twitch.tv docs)
+
+- **App:** registered by me at dev.twitch.tv (needs 2FA on the account). Device code flow docs say to register as client type **Public**: no client secret is needed, either to get tokens or to refresh them.
+- **Device code flow:**
+  1. `POST https://id.twitch.tv/oauth2/device` (form) with `client_id`, `scopes=channel:manage:broadcast`. Returns `device_code`, `user_code`, `verification_uri` (`https://www.twitch.tv/activate?public=true&device-code=…`), `expires_in` (1800), `interval` (5).
+  2. The admin page shows the code and the link. I open it on any device and approve.
+  3. The service polls `POST https://id.twitch.tv/oauth2/token` (form: `client_id`, `scopes`, `device_code`, `grant_type=urn:ietf:params:oauth:grant-type:device_code`) every `interval` seconds. `400 authorization_pending` means keep waiting. Success returns `access_token`, `refresh_token`, `expires_in`, `scope`.
+  - The service is the one polling, so this works the same when it runs in Docker on the homelab.
+- **Tokens:**
+  - Access tokens last about 4 h. Refresh with `POST /oauth2/token` (`grant_type=refresh_token`, `client_id`, `refresh_token`); no secret for a Public client.
+  - **Public clients' refresh tokens expire 30 days after they're generated, and a device-flow refresh token is one-time use.** Each refresh returns a new one. So the service refreshes on a schedule (daily, and whenever the access token is near expiry) rather than only when I stream, which keeps the link alive however rarely I go live. If the service is down for 30+ days, I link again. (*Verify* that there's no absolute lifetime cap across refreshes.)
+  - Twitch requires apps to call `GET https://id.twitch.tv/oauth2/validate`; the validate-tokens page (not re-read) says on startup and hourly. Do both; a 401 from validate or Helix triggers one refresh, then "Twitch link expired" in the admin page.
+  - On unlink: `POST /oauth2/revoke`, then forget the tokens.
+- **Helix** (headers `Authorization: Bearer <token>`, `Client-Id`):
+  - `GET /helix/users` (no params) → my `id` and `login`, once after linking.
+  - `GET /helix/search/categories?query=…&first=10` → `id`, `name`, `box_art_url`. Accepts a user token, so search works only after linking.
+  - `PATCH /helix/channels?broadcaster_id=<my id>` with JSON `{ "game_id": "…" }` → 204. Needs `channel:manage:broadcast`. An unknown id is silently ignored by Twitch; `"0"` would clear the category (never used: unmapped means "leave alone").
+
+### Behaviour
+
+- **Scene change:** on `CurrentProgramSceneChanged`, wait until the scene has been on program for **3 s** (debounce, so clicking through scenes only changes the category once). Then:
+  - Unmapped scene: do nothing.
+  - Mapped scene whose category is the last one we set: do nothing.
+  - Otherwise: `PATCH` the channel. Record the result (time, scene, category, or error) for the admin page.
+- **Always, streaming or not** (decided 2026-11-29). There's no rate-limit concern: Helix allows about 800 requests a minute per app and user, and the debounce caps us at 20. Changing the category offline is invisible to viewers. It also means the category is already right when I go live, so the "went live" notification carries it, with no race against a change made at stream start.
+- **On (re)connect to OBS:** the current program scene is treated like a scene change. "Last one we set" is kept in memory only, so after a service restart the first mapped scene is sent once more. That's harmless.
+- **Auto switch:** a global on/off setting, stored in SQLite, default on. Off means the mapping is kept but nothing is sent. It's there for switching scenes without touching the category; the admin page and the Stream Deck can flip it. Turning it on applies the current scene (unless that's the last category sent).
+- **Manual changes on Twitch** are not detected. The next mapped scene change wins, or **Apply now** (admin page / Stream Deck) re-sends the current scene's category.
+- **Errors** (Twitch down, link expired) never block anything else in the service. They show in the admin page and the log; no retry loop beyond the next scene change.
+
+### Mapping and suggestions
+
+- **Mapping:** `scene name → Twitch category (id, name, box art URL)`. Keyed by **scene name** (decision 3). A rename seen live (`SceneNameChanged`) moves the mapping along with it.
+- **AP games:** the games of my own slots, from `slot_info` of each enabled profile's current connection. So suggestions are only there while a profile is connected (which is when I'm setting this up anyway).
+- **Suggestions:** for each AP game, the service runs a Twitch category search and keeps the top results (cached in memory per game name).
+  - A scene that is unmapped and whose name contains an AP game name (case- and punctuation-insensitive, e.g. scene "SM64 – Super Mario 64" and game "Super Mario 64") shows that game's top match as **Suggested**, with Accept. Nothing is saved until I accept.
+  - When I edit a scene, the picker lists the AP games' matches first, then a free search box (debounced, 10 results with box art). This is how I fix games whose names differ on Twitch, e.g. AP "A Link to the Past" → Twitch "The Legend of Zelda: A Link to the Past".
+- Scenes come from OBS while it's connected. Mapped scenes that OBS doesn't report (OBS off, scene deleted) are still listed, greyed out, with a Remove button.
+
+### Admin page
+
+A new section "Twitch category per OBS scene", above or below the profiles:
+- Status line: OBS (connected · not running · wrong password · not configured) and the current scene.
+- Twitch: **Link Twitch** → shows the code in large text and the activate link, and updates by itself once approved. When linked: "Linked as <login>", **Unlink**. Errors such as "link expired, link again".
+- Auto switch on/off, and the last change ("Super Metroid, 20:14" or the error).
+- Scene table: name (current one highlighted), category with box art, Change / Clear, suggestion with Accept.
+- The admin page already polls the API; this section uses the same polling. While a Twitch link is pending it polls faster (every 2 s).
+
+### Config (env, like the rest)
+
+| Variable | Meaning |
+|---|---|
+| `OBS_URL` | e.g. `ws://192.168.1.20:4455`. Unset = the OBS part is off. |
+| `OBS_PASSWORD` | obs-websocket password. |
+| `TWITCH_CLIENT_ID` | Client ID of my Twitch app. Unset = the Twitch part is off. |
+
+Tokens are **not** env vars: they rotate, so they live in SQLite in plain text, like the AP passwords (LAN-only service). Tests point the clients at fake servers through constructor options, not env.
+
+### API (proposed)
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/scenes` | `{ obs: { state, currentScene }, twitch: { state, login, pending: { userCode, verificationUri, expiresAt } \| null }, auto, lastChange, scenes: [{ name, current, live, category, suggestion }], apGames: [{ game, matches }] }`. No tokens. |
+| PUT 🔒 | `/api/scenes/:name/category` | `{ id, name, boxArtUrl }`. Saves the mapping. If it's the current scene and auto switch is on, applies it now. |
+| DELETE 🔒 | `/api/scenes/:name/category` | Removes the mapping. |
+| GET | `/api/twitch/categories?query=` | Proxied category search (10 results). 409 when Twitch isn't linked. |
+| POST 🔒 | `/api/twitch/link` | Starts the device code flow; returns the pending code. |
+| DELETE 🔒 | `/api/twitch/link` | Revokes and forgets the tokens. |
+| POST 🔒 | `/api/scenes/auto/:action` | `on`, `off` or `toggle`, for the Stream Deck. Returns `{ auto }`. |
+| POST 🔒 | `/api/scenes/apply` | Re-sends the current scene's category now, even if it's the last one set or auto switch is off. 409 if unmapped or not linked. |
+
+Scene names go in the path URL-encoded (`encodeURIComponent`), since they can contain spaces and slashes.
+
+### Data model (migration 7)
+
+```
+settings          key text pk, value text            -- 'scene_category_auto' = '1' | '0'
+twitch_auth       id integer pk check (id = 1),      -- one row at most
+                  user_id, login, access_token, refresh_token,
+                  expires_at (ms), scopes (JSON), linked_at
+scene_categories  scene_name text pk, game_id, game_name, box_art_url, updated_at
+```
+
+### Code layout
+
+- `src/obs/client.ts`: obs-websocket connection, auth, requests by id, events, reconnect.
+- `src/twitch/auth.ts`: device code flow, refresh schedule, validate, revoke.
+- `src/twitch/helix.ts`: users, search, modify channel.
+- `src/scenes/store.ts`, `src/scenes/service.ts`: mapping storage; the glue (debounce, auto switch, last change, suggestions).
+
+### Tests
+
+- Fake OBS server (Bun WS): Hello with salt/challenge, checks the auth string, closes 4009 on a wrong password, answers `GetSceneList`, emits scripted scene events.
+- Fake Twitch (Bun HTTP): device endpoint, token endpoint answering `authorization_pending` twice then success, refresh (old refresh token rejected after use), validate, users, search, channels PATCH recording calls.
+- Unit/integration:
+  - auth string; reconnect after OBS closes; wrong password backs off
+  - debounce: three quick scene changes → one PATCH for the last scene
+  - unmapped scene → no PATCH; same category as last → no PATCH
+  - OBS (re)connect → the current scene is applied once
+  - auto off → nothing; apply now → PATCH even when it's the last category set
+  - token near expiry is refreshed before a PATCH; 401 → one refresh and retry
+  - device flow end to end; unlink revokes
+  - suggestion matching of scene names to AP game names
+
+### Setup on my side
+
+**Twitch app** (once):
+1. Twitch account needs a verified email and **two-factor authentication** (Settings → Security and Privacy).
+2. https://dev.twitch.tv/console/apps → **Register Your Application**:
+   - Name: anything unique across Twitch, e.g. `lighthouse-<me>`.
+   - OAuth Redirect URLs: `http://localhost`. It's required by the form but unused by the device code flow.
+   - Category: whatever fits best (e.g. a broadcaster tool); it doesn't matter.
+   - Client Type: **Public**. Choose this at creation; I don't expect it can be changed later.
+3. Copy the **Client ID** into `TWITCH_CLIENT_ID`. No client secret is needed.
+
+**OBS** (OBS 28+ includes obs-websocket 5, also in the Flatpak; check that *Tools → WebSocket Server Settings* exists):
+1. Tools → WebSocket Server Settings → **Enable WebSocket server**, port **4455**, **Enable Authentication** on, and generate a password. Put the URL and password in `OBS_URL` / `OBS_PASSWORD`. *Show Connect Info* shows the PC's IP.
+2. If the service runs on the homelab, the PC has to accept TCP 4455 from it. If a firewall is active (`sudo ufw status`), allow just the homelab: `sudo ufw allow from <homelab-ip> to any port 4455 proto tcp`.
+3. In `OBS_URL`, use the PC's LAN IP or a hostname the router's DNS serves. `.local` (mDNS) names usually don't resolve inside Docker containers.
+4. Running the service on the PC itself (`bun run start`): `OBS_URL=ws://localhost:4455`.
+
+The obs-websocket password gives full control over OBS (start streaming, switch scenes…) to anyone on the LAN who has it. Lighthouse only reads.
+
+Done 2026-11-29: Public app created (its own app, not shared with Joxtabot), OBS WebSocket server enabled with a password, values in a local `.env` (gitignored and dockerignored; Bun loads it by itself).
+
+### Decisions (2026-11-29)
+
+1. **Switch always**, not only while streaming. No rate-limit risk, nothing visible to viewers offline, and the category is right before going live. No `Outputs` subscription.
+2. **Public client.** The service refreshes daily to keep the 30-day refresh token alive; after 30+ days of downtime I link again.
+3. **Map on scene names.** Live renames are followed; renames while the service is offline show the scene as unmapped, with the old mapping listed greyed out.
+4. **No per-AP-game memory of corrections** for now. The scene mapping already remembers them.
+5. **OBS and Twitch settings in env.** They only change when restarting the service.
+6. **Stream Deck:** `POST /api/scenes/auto/toggle` and `POST /api/scenes/apply` are included (the admin page needs the same actions anyway) and documented in the README next to the other curl examples.
 
 ## Working agreements
 

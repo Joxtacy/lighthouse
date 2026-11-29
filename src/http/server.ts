@@ -4,7 +4,9 @@ import type { FeedHub, ProfileSource } from "../feed/hub.ts";
 import type { Logger } from "../log.ts";
 import type { ProfileService } from "../profiles/service.ts";
 import type { TimerService } from "../timer/service.ts";
-import { profileRoutes } from "./api.ts";
+import type { SceneCategoryService } from "../scenes/service.ts";
+import type { TwitchAuth } from "../twitch/auth.ts";
+import { profileRoutes, sceneRoutes } from "./api.ts";
 import { sseResponse } from "./sse.ts";
 
 const PUBLIC_DIR = join(import.meta.dir, "../../public");
@@ -42,11 +44,13 @@ export interface HttpDeps {
   profiles: ProfileSource;
   service: ProfileService;
   timers: TimerService;
+  scenes: SceneCategoryService;
+  twitch: TwitchAuth | null;
   log: Logger;
   adminToken?: string;
 }
 
-export function startHttp({ port, hub, profiles, service, timers, log, adminToken }: HttpDeps) {
+export function startHttp({ port, hub, profiles, service, timers, scenes, twitch, log, adminToken }: HttpDeps) {
   const server = Bun.serve({
     port,
     routes: {
@@ -59,6 +63,7 @@ export function startHttp({ port, hub, profiles, service, timers, log, adminToke
         profiles.get(req.params.slug) ? sseResponse(req, srv, hub, req.params.slug) : notFound(),
       ...Object.fromEntries(Object.entries(STATIC).map(([path, name]) => [path, () => file(name)])),
       ...profileRoutes(service, timers, log, { adminToken }),
+      ...sceneRoutes(scenes, twitch, log, { adminToken }),
     },
     fetch: notFound,
     error(err) {

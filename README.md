@@ -1,12 +1,13 @@
 # Lighthouse
 
-Self-hosted stream tools, built around [Archipelago](https://archipelago.gg). It connects to multiworld servers on your behalf and serves live overlays for OBS: an item feed, a run timer and a progress bar. Formerly called AP Feed.
+Self-hosted stream tools, built around [Archipelago](https://archipelago.gg). It connects to multiworld servers on your behalf and serves live overlays for OBS: an item feed, a run timer and a progress bar. It can also change your Twitch category when you switch scenes in OBS. Formerly called AP Feed.
 
 - **Profiles:** a server, its password, your slots, and display options. They're stored in SQLite and managed in a web UI.
 - **Overlay:** each profile gets a stable URL, `/overlay/<slug>`, to use as an OBS browser source. The page is transparent apart from its entry panels.
 - **Modes:** *Whole feed* or *Only my slots*. Switch from a Stream Deck with one HTTP call, and the overlay changes immediately.
 - **Run timer:** a separate overlay, `/overlay/<slug>/timer`, that stops by itself when your slots reach their goal. Finished runs are kept in a list in the admin page.
 - **Progress:** a separate overlay, `/overlay/<slug>/progress`, with checks done out of the total and games finished. With an archipelago.gg room URL it covers the whole multiworld, and the service also finds the room's current port by itself.
+- **Twitch category per OBS scene:** map each OBS scene to a Twitch category, e.g. one scene per game. Switching scenes changes the category; suggestions come from your slots' games.
 - **History:** recent entries survive OBS and service restarts. A profile's history is cleared automatically when it connects to a different multiworld.
 
 It connects as a text-only client (`TextOnly` tag). It never checks locations, receives items, or sends chat.
@@ -22,7 +23,7 @@ bun run start        # http://localhost:8080
 
 Open `http://localhost:8080/`, create a profile, then use **Copy overlay URL**.
 
-To try the overlay without a real multiworld, run `bun run dev:fake`. It starts a fake Archipelago server that plays scripted events and prints the admin and overlay URLs.
+To try the overlay without a real multiworld, run `bun run dev:fake`. It starts a fake Archipelago server that plays scripted events and prints the admin and overlay URLs. It also starts a fake OBS that switches scenes every 12 seconds and a fake Twitch, whose **Link Twitch** approves by itself after about 15 seconds. Your real `OBS_URL` and `TWITCH_CLIENT_ID` are ignored there.
 
 ## Configuration
 
@@ -36,6 +37,11 @@ All configuration is through environment variables.
 | `HISTORY_SIZE` | `200` | Events kept per profile, from 50 to 5000. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `LOG_EVENTS` | `1` | Print each feed event to stdout. Set to `0` to turn it off. |
+| `OBS_URL` | unset | obs-websocket address, e.g. `ws://192.168.1.20:4455` (`host:port` works too). Unset turns off following OBS scenes. |
+| `OBS_PASSWORD` | empty | obs-websocket password. |
+| `TWITCH_CLIENT_ID` | unset | Client ID of your Twitch app (client type Public). Unset turns off changing the Twitch category. |
+
+For local runs, put these in a `.env` file in the repository root; Bun reads it by itself. `.env` is ignored by git, jj and Docker builds.
 
 ## Docker and Portainer
 
@@ -52,7 +58,7 @@ docker run -d --name lighthouse -p 8080:8080 -v lighthouse-data:/data -e ADMIN_T
 
 **Backup:** stop the container and copy the three files, or run `sqlite3 /path/lighthouse.db ".backup lighthouse-backup.db"` while it runs.
 
-**Networking:** the container only needs outbound access to the Archipelago servers, and inbound access from OBS, the Stream Deck machine and your browser on the LAN. If a profile points at an Archipelago server running on the Docker host itself, a host firewall may block traffic from the Docker bridge. In that case, allow it or use `network_mode: host`.
+**Networking:** the container only needs outbound access to the Archipelago servers (and, for the Twitch category, to `id.twitch.tv`, `api.twitch.tv` and OBS on your PC), and inbound access from OBS, the Stream Deck machine and your browser on the LAN. If a profile points at an Archipelago server running on the Docker host itself, a host firewall may block traffic from the Docker bridge. In that case, allow it or use `network_mode: host`.
 
 ## OBS
 
@@ -112,6 +118,38 @@ Each profile has one timer, with its own OBS browser source: `/overlay/<slug>/ti
 - The admin page's **Wake room** button opens the room page for you.
 - The service's own connections don't count as activity, so a room still goes to sleep normally.
 
+## Twitch category per OBS scene
+
+When you switch scenes in OBS, Lighthouse sets your Twitch stream category to match, e.g. one scene per Archipelago game. Scenes without a category leave it alone. It works whether or not you're live, so the category is already right when you go live.
+
+### Setup (once)
+
+**Twitch app:**
+1. Your Twitch account needs a verified email and two-factor authentication (Settings → Security and Privacy).
+2. At [dev.twitch.tv/console/apps](https://dev.twitch.tv/console/apps), register an application:
+   - **Name:** anything unique across Twitch.
+   - **OAuth Redirect URLs:** `http://localhost`. The form requires one; linking doesn't use it.
+   - **Category:** any.
+   - **Client Type:** **Public**.
+3. Set `TWITCH_CLIENT_ID` to the app's Client ID. No client secret is needed.
+
+**OBS** (OBS 28 or newer, including the Flatpak, has obs-websocket built in):
+1. Tools → WebSocket Server Settings: enable the server, keep port 4455, turn on authentication and generate a password.
+2. Set `OBS_URL` and `OBS_PASSWORD`. On the same PC: `ws://localhost:4455`. From Docker on another machine: the PC's LAN IP (`.local` names usually don't resolve inside containers).
+3. If the PC has a firewall, allow port 4455 from the machine running Lighthouse only, e.g. `sudo ufw allow from <homelab-ip> to any port 4455 proto tcp`. The obs-websocket password gives full control over OBS; Lighthouse itself only reads the scene list and the program scene.
+
+**Link Twitch:** in the admin page, under *Twitch category per OBS scene*, press **Link Twitch**. Open the link it shows on any device (logged in as your streaming account) and enter the code. The page updates by itself once you approve. The service does the waiting, so this works the same when it runs in Docker on another machine.
+
+### Use
+
+- The admin page lists OBS's scenes. **Set category** opens a picker with Twitch's matches for your slots' games first, plus a search box. Use it to correct games whose names differ on Twitch, e.g. *A Link to the Past* → *The Legend of Zelda: A Link to the Past*.
+- **Suggested:** a scene named after one of your slots' games (e.g. "Hollow Knight" or "SM64 – Super Mario 64") shows that game's best Twitch match with an **Accept** button. Nothing is saved until you accept.
+- **Switching:** once a scene with a category has been on program for 3 seconds, the category changes. Clicking quickly through several scenes only changes it once. Studio mode's preview doesn't count, only the program scene.
+- **Auto switch** turns the switching off and on (the mapping is kept). **Apply now** re-sends the current scene's category, e.g. after you changed it by hand on Twitch.
+- **Renamed scenes** keep their category if Lighthouse is connected to OBS at the time. Renamed while it's offline, the old name stays in the list as "not in OBS now", with a Remove button.
+- **When OBS isn't running,** Lighthouse retries quietly in the background.
+- **Staying linked:** Twitch logins for Public apps expire 30 days after they're issued, so the service renews it every day. You only need to link again if the service was off for more than 30 days, or if you disconnect the app on Twitch. The admin page then says so.
+
 ## Stream Deck (StreamController)
 
 Use a **Command** action that calls the mode endpoint.
@@ -148,6 +186,16 @@ curl -fsS -X POST http://homelab:8080/api/profiles/<slug>/timer/reset
 
 `toggle` never fails, so a button can't show an error. After the timer has finished, it does nothing until you reset.
 
+For the Twitch category:
+
+```bash
+# turn switching the category with the scene off / on
+curl -fsS -X POST http://homelab:8080/api/scenes/auto/toggle
+
+# send the current scene's category again (e.g. after changing it by hand on Twitch)
+curl -fsS -X POST http://homelab:8080/api/scenes/apply
+```
+
 You can also enable or disable a profile's connections the same way: `POST /api/profiles/<slug>/enable` and `/disable`.
 
 ## HTTP API
@@ -172,6 +220,14 @@ Every request and response body is JSON. Errors come back as `{ "error": "messag
 | GET | `/overlay/:slug/progress` | Progress page |
 | POST 🔒 | `/api/profiles/:slug/wake` | Wake the profile's WebHost room (requests its room page). 400 without a room URL; 502 if the room page can't be reached. |
 | GET | `/api/profiles/:slug/stream` | Server-Sent Events for the overlay (see below) |
+| GET | `/api/scenes` | Twitch category per OBS scene: OBS and Twitch status, auto switch, the last change, the scenes with their categories and suggestions, and your slots' games with their Twitch matches. Never includes tokens. |
+| PUT 🔒 | `/api/scenes/:name/category` | Maps a scene (URL-encoded name) to `{id, name, boxArtUrl?}`, a Twitch category. Applied at once if it's the current scene. |
+| DELETE 🔒 | `/api/scenes/:name/category` | Removes the mapping. 204, or 404 if the scene had none. |
+| POST 🔒 | `/api/scenes/auto/:action` | `on`, `off` or `toggle`. Returns `{auto}`. Turning it on applies the current scene. |
+| POST 🔒 | `/api/scenes/apply` | Sends the current scene's category now. 409 if OBS isn't connected, the scene has no category, or Twitch isn't linked; 502 if Twitch refuses. |
+| GET | `/api/twitch/categories?query=` | Searches Twitch's categories (10 results). 409 if Twitch isn't linked. |
+| POST 🔒 | `/api/twitch/link` | Starts linking Twitch; returns the code to enter at twitch.tv/activate. |
+| DELETE 🔒 | `/api/twitch/link` | Unlinks Twitch (revokes the token), or cancels linking. |
 
 **Stream events:**
 - `snapshot`: sent first, and again if the history is reset. It contains the display config, the slot legend (name, colour, state, slot id, refusal codes) and the recent events.
@@ -201,7 +257,7 @@ Event parts are already resolved to names, and colours are named from Archipelag
 ```bash
 bun test               # unit and integration tests (fake Archipelago server included)
 bun run typecheck      # tsc --noEmit
-bun run dev:fake       # service plus a fake server with scripted events (in-memory DB)
+bun run dev:fake       # service plus fake Archipelago, OBS and Twitch servers (in-memory DB)
 bun run capture <server> <slot> [--say "text"]   # record raw PrintJSON from a real room to captures/*.jsonl
 ```
 
@@ -213,6 +269,9 @@ Test fixtures are hand-written from the Archipelago server source, plus some cap
 - `src/session/`: connections per profile.
 - `src/profiles/`: profile storage and operations.
 - `src/http/`: routes.
+- `src/obs/`: obs-websocket client.
+- `src/twitch/`: Twitch linking (device code flow), tokens and Helix calls.
+- `src/scenes/`: scene → category mapping and switching.
 - `public/`: overlay and admin pages (plain HTML, CSS and JS) and the bundled font (Atkinson Hyperlegible, SIL OFL).
 
 **Not in v1:**

@@ -3,12 +3,17 @@
 //
 //   bun run dev:fake    PORT=8080 for the service, FAKE_PORT=38290 for the fake server;
 //                       an event every 1.8 s, all connections dropped every 40 s
+//
+// Also a fake OBS (switches the program scene every 12 s) and a fake Twitch, whose "Link Twitch" approves
+// by itself after a couple of polls. Real OBS_URL / TWITCH_CLIENT_ID settings are ignored here.
 import { loadConfig } from "../src/config.ts";
 import { openDatabase } from "../src/db.ts";
 import { createLogger, setLogLevel } from "../src/log.ts";
 import { startService, stopOnSignals } from "../src/main.ts";
 import { startFakeServer } from "../test/fake-ap-server.ts";
 import { startFakeWebHost } from "../test/fake-webhost.ts";
+import { startFakeObs } from "../test/fake-obs.ts";
+import { startFakeTwitch } from "../test/fake-twitch.ts";
 import { fixture } from "../test/fixtures/load.ts";
 import { GAMES, SLOTS } from "../test/fixtures/world.ts";
 
@@ -43,7 +48,29 @@ log.info(`fake Archipelago server on ws://localhost:${fake.port}`);
 
 // In-memory database unless DB_PATH is set explicitly, so dev runs don't touch real profiles.
 const db = openDatabase(process.env.DB_PATH ?? ":memory:");
-const service = startService({ db, log, port: config.port, logEvents: config.logEvents, adminToken: config.adminToken, historySize: config.historySize });
+const OBS_SCENES = ["Starting soon", "Hollow Knight", "Peggle Deluxe", "Refunct", "Be right back"];
+const obs = startFakeObs({ password: "dev", scenes: OBS_SCENES, current: "Starting soon" });
+const twitch = startFakeTwitch({
+  pendingPolls: 2,
+  categories: [
+    { id: "490904", name: "Hollow Knight" },
+    { id: "21523", name: "Peggle Deluxe" },
+    { id: "21524", name: "Peggle Nights" },
+    { id: "493059", name: "Refunct" },
+    { id: "509658", name: "Just Chatting" },
+    { id: "9435", name: "The Legend of Zelda: A Link to the Past" },
+  ],
+});
+const service = startService({
+  db,
+  log,
+  port: config.port,
+  logEvents: config.logEvents,
+  adminToken: config.adminToken,
+  historySize: config.historySize,
+  obs: { url: obs.url, password: "dev" },
+  twitch: { clientId: twitch.clientId, endpoints: twitch.endpoints },
+});
 try {
   service.profiles.create({ slug: "fake", name: "Fake multiworld", roomUrl: web.roomUrl, slots: ["Jox_Peggle", "Jox_Refunct"] });
 } catch {
@@ -57,6 +84,8 @@ const tick = setInterval(() => {
   const { cmd: _, ...msg } = packets[i++ % packets.length]!;
   fake.print(msg);
 }, 1800);
+let scene = 0;
+const scenes = setInterval(() => obs.switchScene(OBS_SCENES[++scene % OBS_SCENES.length]!), 12_000);
 const drops = setInterval(() => {
   log.info("fake server: dropping all connections");
   fake.dropAll();
@@ -67,9 +96,12 @@ stopOnSignals(
     stop() {
       clearInterval(tick);
       clearInterval(drops);
+      clearInterval(scenes);
       service.stop();
       fake.stop();
       web.stop();
+      obs.stop();
+      twitch.stop();
     },
   },
   log,

@@ -101,6 +101,13 @@ export class SessionManager extends Emitter<ManagerEvents> {
     return this.sessions.get(slug)?.session.goalState() ?? { goaledSlots: [], teamDone: false };
   }
 
+  /** Games of my slots across all running sessions, sorted (for Twitch category suggestions). */
+  myGames(): string[] {
+    const games = new Set<string>();
+    for (const { session } of this.sessions.values()) for (const g of session.room.myGames()) games.add(g);
+    return [...games].sort((a, b) => a.localeCompare(b));
+  }
+
   statuses(slug: string): SlotStatus[] {
     return this.sessions.get(slug)?.session.statuses() ?? [];
   }

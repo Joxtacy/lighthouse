@@ -1,4 +1,4 @@
-// Admin page: list, create, edit, enable/disable and delete profiles; live slot status by polling.
+// Admin page: profiles (create, edit, enable/disable, delete) and the Twitch category per OBS scene; live status by polling.
 (() => {
   const POLL_MS = 3000;
   const STATE_LABEL = { online: "online", connecting: "connecting…", offline: "offline, retrying", stopped: "stopped" };
@@ -499,8 +499,243 @@
     }
   });
 
+  // ---------- Twitch category per OBS scene ----------
+
+  const scenesBody = $("scenes-body");
+  const categoryDialog = $("category-dialog");
+  const OBS_LABEL = {
+    online: "connected",
+    connecting: "connecting…",
+    offline: "not running or unreachable, retrying",
+    "auth-failed": "wrong password (check OBS_PASSWORD)",
+    kicked: "disconnected by OBS; restart the service to reconnect",
+    stopped: "stopped",
+    "not-configured": "not configured (set OBS_URL)",
+  };
+  let scenes = null; // last GET /api/scenes
+  let scenesKey = "";
+  let linkPoll = null; // faster polling while a Twitch link waits for approval
+
+  const boxart = (c) => (c.boxArtUrl ? h("img", { class: "boxart", src: c.boxArtUrl, alt: "", loading: "lazy" }) : null);
+
+  function renderObsLine(v) {
+    const s = v.obs.state;
+    return h("div", { class: "status-line" },
+      h("span", { class: "label" }, "OBS"),
+      h("span", { class: "status-dot" + (s === "online" ? " ok" : s === "auth-failed" || s === "kicked" ? " bad" : ""), "aria-hidden": "true" }),
+      OBS_LABEL[s] || s,
+      v.obs.currentScene ? h("span", { class: "muted" }, "· on program: ", h("strong", {}, v.obs.currentScene)) : null);
+  }
+
+  function renderTwitchLine(v) {
+    const t = v.twitch;
+    const parts = [h("span", { class: "label" }, "Twitch")];
+    if (t.state === "not-configured") {
+      parts.push(h("span", { class: "status-dot", "aria-hidden": "true" }), "not configured (set TWITCH_CLIENT_ID)");
+    } else if (t.state === "linked") {
+      parts.push(h("span", { class: "status-dot ok", "aria-hidden": "true" }), "linked as ", h("strong", {}, t.login),
+        h("button", { type: "button", class: "small", "data-action": "twitch-unlink", onclick: unlinkTwitch }, "Unlink"));
+    } else if (t.state === "linking") {
+      parts.push(h("span", { class: "status-dot", "aria-hidden": "true" }), "waiting for approval…",
+        h("button", { type: "button", class: "small", "data-action": "twitch-cancel", onclick: unlinkTwitch }, "Cancel"));
+    } else {
+      parts.push(h("span", { class: "status-dot", "aria-hidden": "true" }), "not linked",
+        h("button", { type: "button", class: "small primary", "data-action": "twitch-link", onclick: linkTwitch }, "Link Twitch"));
+    }
+    const line = h("div", { class: "status-line" }, ...parts);
+    const extra = [];
+    if (t.state === "linking") {
+      extra.push(h("div", { class: "link-code" },
+        h("span", {}, "Open ", h("a", { href: t.verificationUri, target: "_blank", rel: "noopener" }, "twitch.tv/activate"),
+          " on any device, logged in as your streaming account, and enter:"),
+        h("span", { class: "code", "aria-label": `Code ${t.userCode.split("").join(" ")}` }, t.userCode),
+        h("span", { class: "hint" }, `The code works until ${clock(t.expiresAt)}. This page updates by itself once you approve.`)));
+    }
+    if (t.error) extra.push(h("div", { class: "status-error", role: "alert" }, t.error));
+    return [line, ...extra];
+  }
+
+  function renderLastChange(c) {
+    if (!c) return h("span", { class: "last-change" }, "No category changes yet.");
+    return c.ok
+      ? h("span", { class: "last-change" }, `Last change: ${c.category.name} (scene “${c.scene}”) at ${clock(c.at)}`)
+      : h("span", { class: "last-change failed" }, `Couldn't set ${c.category.name} at ${clock(c.at)}: ${c.error}`);
+  }
+
+  function renderSceneRow(s) {
+    const enc = encodeURIComponent(s.name);
+    return h("li", { class: "scene-row" + (s.current ? " current" : "") + (s.live ? "" : " gone") },
+      h("span", { class: "scene-name" }, s.name,
+        s.current ? h("span", { class: "badge on" }, "on program") : null,
+        s.live ? null : h("span", { class: "badge" }, "not in OBS now")),
+      h("span", { class: "scene-cat" },
+        ...(s.category ? [boxart(s.category), s.category.name] : [h("span", { class: "none" }, "No category: leaves it alone")])),
+      h("span", { class: "scene-actions" },
+        s.live ? h("button", { type: "button", class: "small", "data-action": `scene-set-${enc}`, onclick: () => openPicker(s) }, s.category ? "Change" : "Set category") : null,
+        s.category ? h("button", { type: "button", class: "small danger", "data-action": `scene-clear-${enc}`, onclick: () => clearScene(s) }, s.live ? "Clear" : "Remove") : null),
+      s.suggestion
+        ? h("span", { class: "suggestion" },
+          "Suggested: ", boxart(s.suggestion.category), h("strong", {}, s.suggestion.category.name), ` (your AP game ${s.suggestion.game})`,
+          h("button", { type: "button", class: "small", "data-action": `scene-accept-${enc}`, onclick: () => saveScene(s.name, s.suggestion.category) }, "Accept"))
+        : null);
+  }
+
+  function renderScenes(v) {
+    const status = h("div", { class: "scenes-status" }, renderObsLine(v), ...renderTwitchLine(v));
+    const autoBtn = h("button", { type: "button", "data-action": "scenes-auto", "aria-pressed": String(v.auto), onclick: () => sceneAction("auto/toggle") },
+      v.auto ? "Auto switch: on" : "Auto switch: off");
+    const applyBtn = h("button", { type: "button", "data-action": "scenes-apply", onclick: () => sceneAction("apply") }, "Apply now");
+    const controls = h("div", { class: "scenes-controls" }, autoBtn, applyBtn, renderLastChange(v.lastChange));
+    const list = v.scenes.length
+      ? h("ul", { class: "scene-list", "aria-label": "Scenes" }, ...v.scenes.map(renderSceneRow))
+      : h("p", { class: "muted" }, v.obs.state === "not-configured" ? "Set OBS_URL and OBS_PASSWORD to list OBS's scenes here." : "Scenes appear here when OBS is connected.");
+    const hint = h("p", { class: "hint" },
+      "When a scene with a category has been on program for 3 seconds, the Twitch category changes to match. Scenes without one leave it alone.");
+    return [status, controls, list, hint];
+  }
+
+  async function refreshScenes() {
+    let v;
+    try {
+      v = await api("GET", "/api/scenes");
+    } catch {
+      return; // the profile list shows "can't reach the service"
+    }
+    scenes = v;
+    const key = JSON.stringify(v);
+    if (key !== scenesKey) {
+      const focused = scenesBody.contains(document.activeElement) ? document.activeElement.dataset.action : null;
+      scenesBody.replaceChildren(...renderScenes(v));
+      scenesKey = key;
+      if (focused) scenesBody.querySelector(`[data-action="${CSS.escape(focused)}"]`)?.focus();
+    }
+    const linking = v.twitch.state === "linking";
+    if (linking && !linkPoll) linkPoll = setInterval(refreshScenes, 2000);
+    if (!linking && linkPoll) (clearInterval(linkPoll), (linkPoll = null));
+  }
+
+  async function linkTwitch() {
+    try {
+      await api("POST", "/api/twitch/link");
+    } catch (err) {
+      alert(err.message);
+    }
+    refreshScenes();
+  }
+
+  async function unlinkTwitch() {
+    if (scenes?.twitch.state === "linked" && !confirm("Unlink Twitch? Categories stop changing until you link again.")) return;
+    try {
+      await api("DELETE", "/api/twitch/link");
+    } catch (err) {
+      alert(err.message);
+    }
+    refreshScenes();
+  }
+
+  async function sceneAction(path) {
+    try {
+      await api("POST", `/api/scenes/${path}`);
+    } catch (err) {
+      alert(err.message);
+    }
+    refreshScenes();
+  }
+
+  async function saveScene(name, category) {
+    try {
+      await api("PUT", `/api/scenes/${encodeURIComponent(name)}/category`, category);
+    } catch (err) {
+      alert(err.message);
+    }
+    refreshScenes();
+  }
+
+  async function clearScene(s) {
+    try {
+      await api("DELETE", `/api/scenes/${encodeURIComponent(s.name)}/category`);
+    } catch (err) {
+      alert(err.message);
+    }
+    refreshScenes();
+  }
+
+  // Category picker: matches for my AP games first, then a free Twitch search.
+  let pickerScene = null;
+  let searchTimer = null;
+  let searchSeq = 0;
+  const query = $("category-query");
+  const results = $("category-results");
+  const pickerStatus = $("category-status");
+
+  function optionList(cats) {
+    return h("ul", { class: "cat-options" }, ...cats.map((c) =>
+      h("li", {}, h("button", { type: "button", class: "cat-option", "aria-current": String(pickerScene?.category?.id === c.id),
+        onclick: () => pick(c) }, boxart(c), c.name))));
+  }
+
+  function showSuggestions() {
+    const games = (scenes?.apGames || []).filter((g) => g.matches.length);
+    pickerStatus.textContent = games.length ? "" : "Type to search Twitch's categories.";
+    results.replaceChildren(...games.flatMap((g) => [h("h3", {}, `From your AP game ${g.game}`), optionList(g.matches.slice(0, 3))]));
+  }
+
+  async function search(q) {
+    const seq = ++searchSeq;
+    pickerStatus.textContent = "Searching…";
+    try {
+      const found = await api("GET", `/api/twitch/categories?query=${encodeURIComponent(q)}`);
+      if (seq !== searchSeq) return; // a newer search is running
+      pickerStatus.textContent = found.length ? `${found.length} categories` : "No categories found.";
+      results.replaceChildren(optionList(found));
+    } catch (err) {
+      if (seq === searchSeq) pickerStatus.textContent = err.message;
+    }
+  }
+
+  function openPicker(s) {
+    pickerScene = s;
+    $("category-title").textContent = `Category for “${s.name}”`;
+    const linked = scenes?.twitch.state === "linked";
+    query.value = "";
+    query.disabled = !linked;
+    if (linked) showSuggestions();
+    else {
+      results.replaceChildren();
+      pickerStatus.textContent = "Link Twitch first: the search uses your Twitch login.";
+    }
+    categoryDialog.showModal();
+    if (linked) query.focus();
+  }
+
+  async function pick(c) {
+    const name = pickerScene.name;
+    categoryDialog.close();
+    await saveScene(name, c);
+  }
+
+  query.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    const q = query.value.trim();
+    if (!q) {
+      searchSeq++;
+      showSuggestions();
+      return;
+    }
+    searchTimer = setTimeout(() => search(q), 300);
+  });
+  $("category-cancel").addEventListener("click", () => categoryDialog.close());
+  categoryDialog.addEventListener("close", () => {
+    clearTimeout(searchTimer);
+    searchSeq++;
+    pickerScene = null;
+  });
+
   refresh();
+  refreshScenes();
   setInterval(() => {
-    if (!document.hidden) refresh();
+    if (document.hidden) return;
+    refresh();
+    if (!linkPoll) refreshScenes();
   }, POLL_MS);
 })();

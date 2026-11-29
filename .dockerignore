@@ -10,3 +10,4 @@ prototype.html
 compose*.yaml
 Dockerfile
 .dockerignore
+.env

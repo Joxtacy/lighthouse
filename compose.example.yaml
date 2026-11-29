@@ -18,8 +18,12 @@ services:
       LOG_LEVEL: info
       # LOG_EVENTS: "0"        # don't print every feed event to the container log
       # HISTORY_SIZE: "200"    # events kept per profile
+      # Twitch category per OBS scene (see the README): OBS on your streaming PC, and your Twitch app.
+      # OBS_URL: ws://192.168.1.20:4455
+      # OBS_PASSWORD: ${LIGHTHOUSE_OBS_PASSWORD:-}
+      # TWITCH_CLIENT_ID: your-client-id
     volumes:
-      - lighthouse-data:/data     # SQLite database (profiles and recent events)
+      - lighthouse-data:/data     # SQLite database (profiles, recent events, Twitch link)
 
 volumes:
   lighthouse-data:
