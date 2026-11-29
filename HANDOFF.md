@@ -425,7 +425,7 @@ Added after the run timer. A progress panel: checks done out of the total, and g
 
 ## Twitch category per OBS scene
 
-Planned and built 2026-11-29 (see Decisions). Tried for real the same day, running locally against my OBS and Twitch: works as intended. Not deployed to the homelab yet. When I switch scenes in OBS (e.g. one scene per Archipelago game), the service sets my Twitch stream category to match. Scenes without a mapping leave the category alone.
+Planned and built 2026-11-29 (see Decisions). Tried for real the same day, running locally against my OBS and Twitch: works as intended. Deployed to the homelab the same evening (Portainer stack from `homelab-portainer-stacks`, image from GHCR). When I switch scenes in OBS (e.g. one scene per Archipelago game), the service sets my Twitch stream category to match. Scenes without a mapping leave the category alone.
 
 This is global, not per profile: there is one OBS and one Twitch channel.
 
