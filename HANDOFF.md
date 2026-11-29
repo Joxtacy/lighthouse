@@ -178,6 +178,7 @@ One page, plain and functional: a list of profiles with status dots per slot, a 
 - SQLite file at `/data/lighthouse.db`; document the volume.
 - `compose.example.yaml` I can drop into my homelab repo for Portainer.
 - Health check endpoint (`GET /healthz`).
+- **Homelab rollout (decided 2026-11-29):** public GitHub repo, built by Portainer from its Git URL; a fresh database on the homelab (profiles, Twitch link and scene categories are set up again there). Archipelago servers for solo games keep running on the streaming PC; the homelab reaches them and OBS over the LAN, through ufw rules on the PC that admit only the homelab. The image was rebuilt and checked on 2026-11-29 (fresh volume and migrations, health check, non-root, admin token, OBS over the LAN from inside the container, settings surviving a restart).
 
 ## Stream Deck
 
@@ -424,7 +425,7 @@ Added after the run timer. A progress panel: checks done out of the total, and g
 
 ## Twitch category per OBS scene
 
-Planned and built 2026-11-29 (see Decisions). Verified with the fakes and `dev:fake`; not yet tried against real Twitch, and against real OBS only for the greeting (OBS was closed during the build). When I switch scenes in OBS (e.g. one scene per Archipelago game), the service sets my Twitch stream category to match. Scenes without a mapping leave the category alone.
+Planned and built 2026-11-29 (see Decisions). Tried for real the same day, running locally against my OBS and Twitch: works as intended. Not deployed to the homelab yet. When I switch scenes in OBS (e.g. one scene per Archipelago game), the service sets my Twitch stream category to match. Scenes without a mapping leave the category alone.
 
 This is global, not per profile: there is one OBS and one Twitch channel.
 

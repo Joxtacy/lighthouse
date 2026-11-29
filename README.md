@@ -60,6 +60,19 @@ docker run -d --name lighthouse -p 8080:8080 -v lighthouse-data:/data -e ADMIN_T
 
 **Networking:** the container only needs outbound access to the Archipelago servers (and, for the Twitch category, to `id.twitch.tv`, `api.twitch.tv` and OBS on your PC), and inbound access from OBS, the Stream Deck machine and your browser on the LAN. If a profile points at an Archipelago server running on the Docker host itself, a host firewall may block traffic from the Docker bridge. In that case, allow it or use `network_mode: host`.
 
+**Homelab and streaming PC on different machines:** the service connects *to* your PC for two things, so the PC's firewall has to let the homelab in:
+- **OBS** (`OBS_URL=ws://<pc-ip>:4455`)
+- **Archipelago servers you host on the PC**, e.g. solo games. Use `<pc-ip>:38281` as the profile's server, not `localhost`: inside the container, `localhost` is the container itself. The server must listen on the LAN; `host: null` in Archipelago's `host.yaml` (the default) listens on every interface.
+
+With ufw, allow only the homelab, e.g.:
+
+```bash
+sudo ufw allow from <homelab-ip> to any port 4455 proto tcp    # OBS
+sudo ufw allow from <homelab-ip> to any port 38281 proto tcp   # Archipelago server on the PC
+```
+
+Give the PC a fixed address (a DHCP reservation in the router), so these settings keep working.
+
 ## OBS
 
 1. Add a **Browser** source.
