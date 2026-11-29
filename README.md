@@ -1,11 +1,11 @@
-# AP Feed
+# Lighthouse
 
-A small self-hosted service that connects to [Archipelago](https://archipelago.gg) multiworld servers on your behalf and serves a live item feed for OBS.
+Self-hosted stream tools, built around [Archipelago](https://archipelago.gg). It connects to multiworld servers on your behalf and serves live overlays for OBS: an item feed, a run timer and a progress bar. Formerly called AP Feed.
 
 - **Profiles:** a server, its password, your slots, and display options. They're stored in SQLite and managed in a web UI.
 - **Overlay:** each profile gets a stable URL, `/overlay/<slug>`, to use as an OBS browser source. The page is transparent apart from its entry panels.
 - **Modes:** *Whole feed* or *Only my slots*. Switch from a Stream Deck with one HTTP call, and the overlay changes immediately.
-- **Run timer:** a separate overlay, `/overlay/<slug>/timer`, that stops by itself when your slots reach their goal. There's no comparison with earlier runs.
+- **Run timer:** a separate overlay, `/overlay/<slug>/timer`, that stops by itself when your slots reach their goal. Finished runs are kept in a list in the admin page.
 - **Progress:** a separate overlay, `/overlay/<slug>/progress`, with checks done out of the total and games finished. With an archipelago.gg room URL it covers the whole multiworld, and the service also finds the room's current port by itself.
 - **History:** recent entries survive OBS and service restarts. A profile's history is cleared automatically when it connects to a different multiworld.
 
@@ -31,7 +31,7 @@ All configuration is through environment variables.
 | Variable | Default | Meaning |
 |---|---|---|
 | `PORT` | `8080` | HTTP port |
-| `DB_PATH` | `data/ap-feed.db` (`/data/ap-feed.db` in Docker) | SQLite file. The directory is created if missing. |
+| `DB_PATH` | `data/lighthouse.db` (`/data/lighthouse.db` in Docker) | SQLite file. The directory is created if missing. |
 | `ADMIN_TOKEN` | unset | When set, every change (and reading a profile's password) requires `Authorization: Bearer <token>`. The overlay, its stream, the profile list, the admin page and `/healthz` stay open. |
 | `HISTORY_SIZE` | `200` | Events kept per profile, from 50 to 5000. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
@@ -42,15 +42,15 @@ All configuration is through environment variables.
 The image is based on `oven/bun:1.4.5-alpine`, runs as the non-root user `bun` (uid 1000) and exposes port 8080. It has a health check on `/healthz` and keeps its database in `/data`.
 
 ```bash
-docker build -t ap-feed .
-docker run -d --name ap-feed -p 8080:8080 -v ap-feed-data:/data -e ADMIN_TOKEN=change-me ap-feed
+docker build -t lighthouse .
+docker run -d --name lighthouse -p 8080:8080 -v lighthouse-data:/data -e ADMIN_TOKEN=change-me lighthouse
 ```
 
-`compose.example.yaml` is a stack for Portainer CE. Copy it into your homelab repo and replace `<you>` in the build URL. Docker builds straight from this repository's Git URL, so the homelab repo doesn't need the source. If you publish an image to a registry instead, use `image:` in place of `build:`. Set `AP_FEED_ADMIN_TOKEN` in the stack's environment variables.
+`compose.example.yaml` is a stack for Portainer CE. Copy it into your homelab repo and replace `<you>` in the build URL. Docker builds straight from this repository's Git URL, so the homelab repo doesn't need the source. If you publish an image to a registry instead, use `image:` in place of `build:`. Set `LIGHTHOUSE_ADMIN_TOKEN` in the stack's environment variables.
 
-**Volume:** `/data` holds `ap-feed.db` plus its `-wal` and `-shm` files. A named volume gets the right owner automatically. For a bind mount, make the host directory writable by uid 1000 (`chown 1000:1000 <dir>`).
+**Volume:** `/data` holds `lighthouse.db` plus its `-wal` and `-shm` files. A named volume gets the right owner automatically. For a bind mount, make the host directory writable by uid 1000 (`chown 1000:1000 <dir>`).
 
-**Backup:** stop the container and copy the three files, or run `sqlite3 /path/ap-feed.db ".backup ap-feed-backup.db"` while it runs.
+**Backup:** stop the container and copy the three files, or run `sqlite3 /path/lighthouse.db ".backup lighthouse-backup.db"` while it runs.
 
 **Networking:** the container only needs outbound access to the Archipelago servers, and inbound access from OBS, the Stream Deck machine and your browser on the LAN. If a profile points at an Archipelago server running on the Docker host itself, a host firewall may block traffic from the Docker bridge. In that case, allow it or use `network_mode: host`.
 

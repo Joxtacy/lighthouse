@@ -4,7 +4,7 @@ import type { RoomRef } from "../profiles/profile.ts";
 
 const TIMEOUT_MS = 10_000;
 // A generic client name; nothing about the user is sent.
-const HEADERS = { "User-Agent": "ap-feed (Archipelago feed overlay)", Accept: "application/json" };
+const HEADERS = { "User-Agent": "lighthouse (Archipelago stream overlays)", Accept: "application/json" };
 
 export interface RoomStatus {
   tracker: string; // tracker id (for /api/tracker/<id>)

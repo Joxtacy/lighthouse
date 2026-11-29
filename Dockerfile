@@ -1,4 +1,4 @@
-# ap-feed: Archipelago item feed for OBS. No runtime dependencies beyond Bun itself.
+# lighthouse: stream tools for Archipelago and OBS. No runtime dependencies beyond Bun itself.
 FROM oven/bun:1.4.5-alpine
 
 WORKDIR /app
@@ -10,7 +10,7 @@ COPY public ./public
 RUN mkdir -p /data && chown bun:bun /data
 ENV NODE_ENV=production \
     PORT=8080 \
-    DB_PATH=/data/ap-feed.db
+    DB_PATH=/data/lighthouse.db
 
 USER bun
 EXPOSE 8080

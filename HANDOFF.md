@@ -1,4 +1,6 @@
-# AP Feed Service — handoff
+# Lighthouse (formerly AP Feed) — handoff
+
+> Renamed from ap-feed to lighthouse on 2026-11-29, as the project grows from an Archipelago feed into general stream tools (next: Twitch category per OBS scene).
 
 A small self-hosted service that connects to Archipelago multiworld servers on my behalf and serves a live, OBS-ready item feed. It replaces a single-file prototype (`prototype.html`, in this repo) that does everything in the browser and is configured through a long URL.
 
@@ -50,7 +52,7 @@ If you see a strong reason to choose differently, say so in your milestone 1 pla
    ▲  WebSocket (one connection per slot, tags: TextOnly)
    │
 ┌──┴───────────────────────────────────────────┐
-│ ap-feed service                              │
+│ lighthouse service                           │
 │                                              │
 │  SessionManager ── per enabled profile:      │
 │    • slot connections (connect/reconnect)    │
@@ -173,7 +175,7 @@ One page, plain and functional: a list of profiles with status dots per slot, a 
 ## Deployment
 
 - `Dockerfile` based on the official Bun image; run as non-root; expose one port (default `8080`, configurable via `PORT`).
-- SQLite file at `/data/ap-feed.db`; document the volume.
+- SQLite file at `/data/lighthouse.db`; document the volume.
 - `compose.example.yaml` I can drop into my homelab repo for Portainer.
 - Health check endpoint (`GET /healthz`).
 

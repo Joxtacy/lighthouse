@@ -89,9 +89,9 @@ describe("ProfileStore", () => {
 
 describe("openDatabase", () => {
   test("creates the directory, migrates once, and keeps data across reopen", () => {
-    const dir = mkdtempSync(join(tmpdir(), "ap-feed-"));
+    const dir = mkdtempSync(join(tmpdir(), "lighthouse-"));
     try {
-      const path = join(dir, "nested", "ap-feed.db");
+      const path = join(dir, "nested", "lighthouse.db");
       const db1 = openDatabase(path);
       new ProfileStore(db1).create(sample());
       db1.close();

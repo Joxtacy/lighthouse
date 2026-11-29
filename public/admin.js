@@ -31,10 +31,14 @@
 
   // ---------- API with optional admin token ----------
 
-  const TOKEN_KEY = "ap-feed-admin-token";
+  const TOKEN_KEY = "lighthouse-admin-token";
+  const OLD_TOKEN_KEY = "ap-feed-admin-token"; // before the rename; read once, then moved
   const storage = {
     get() {
       try {
+        const old = localStorage.getItem(OLD_TOKEN_KEY);
+        if (old && !localStorage.getItem(TOKEN_KEY)) localStorage.setItem(TOKEN_KEY, old);
+        localStorage.removeItem(OLD_TOKEN_KEY);
         return localStorage.getItem(TOKEN_KEY) || "";
       } catch {
         return "";

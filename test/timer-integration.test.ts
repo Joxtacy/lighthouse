@@ -254,9 +254,9 @@ describe("timer with a fake Archipelago server", () => {
 
 describe("timer persistence", () => {
   test("a running timer survives a service restart", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "ap-feed-"));
+    const dir = mkdtempSync(join(tmpdir(), "lighthouse-"));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-    const path = join(dir, "ap-feed.db");
+    const path = join(dir, "lighthouse.db");
     const db1 = openDatabase(path);
     const first = startService({ db: db1, port: 0, timing: FAST_TIMING, logEvents: false });
     first.profiles.create({ slug: "p", server: "localhost:1", slots: ["a"], enabled: false });
@@ -352,9 +352,9 @@ describe("past runs", () => {
   });
 
   test("migration: a timer that was already finished becomes the first run", () => {
-    const dir = mkdtempSync(join(tmpdir(), "ap-feed-"));
+    const dir = mkdtempSync(join(tmpdir(), "lighthouse-"));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-    const path = join(dir, "ap-feed.db");
+    const path = join(dir, "lighthouse.db");
     const db1 = openDatabase(path);
     const svc = startService({ db: db1, port: 0, timing: FAST_TIMING, logEvents: false });
     svc.profiles.create({ slug: "p", server: "localhost:1", slots: ["a"], enabled: false, timerFinishWhen: "everyone" });

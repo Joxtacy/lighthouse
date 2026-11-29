@@ -78,11 +78,11 @@ describe("EventStore", () => {
 
 describe("history across restarts", () => {
   test("a restarted service sends the stored events in its first snapshot", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "ap-feed-"));
+    const dir = mkdtempSync(join(tmpdir(), "lighthouse-"));
     const fake = startFakeServer({ slots: SLOTS, games: GAMES });
     const timing: ConnectionTiming = { backoffBaseMs: 20, backoffMaxMs: 100, refusedRetryMs: 5000, handshakeTimeoutMs: 1000, dataPackageTimeoutMs: 1000 };
     try {
-      const path = join(dir, "ap-feed.db");
+      const path = join(dir, "lighthouse.db");
       const db1 = openDatabase(path);
       const first = startService({ db: db1, port: 0, timing, logEvents: false });
       first.profiles.create({ slug: "p", server: fake.address, slots: ["Jox_Peggle", "Jox_Refunct"] });

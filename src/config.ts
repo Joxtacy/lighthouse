@@ -30,7 +30,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     port,
     logLevel,
     logEvents: !["0", "false", "no"].includes((env.LOG_EVENTS ?? "1").toLowerCase()),
-    dbPath: env.DB_PATH ?? "data/ap-feed.db",
+    dbPath: env.DB_PATH ?? "data/lighthouse.db",
     adminToken: env.ADMIN_TOKEN?.trim() || undefined,
     historySize: int(env, "HISTORY_SIZE", 200, 50, 5000),
   };
