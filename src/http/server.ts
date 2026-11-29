@@ -7,7 +7,8 @@ import type { TimerService } from "../timer/service.ts";
 import type { SceneCategoryService } from "../scenes/service.ts";
 import type { TwitchAuth } from "../twitch/auth.ts";
 import { profileRoutes, sceneRoutes } from "./api.ts";
-import { sseResponse } from "./sse.ts";
+import { activeSseResponse, sseResponse } from "./sse.ts";
+import { ACTIVE_SLUG } from "../profiles/profile.ts";
 
 const PUBLIC_DIR = join(import.meta.dir, "../../public");
 
@@ -51,16 +52,22 @@ export interface HttpDeps {
 }
 
 export function startHttp({ port, hub, profiles, service, timers, scenes, twitch, log, adminToken }: HttpDeps) {
+  const known = (slug: string) => slug === ACTIVE_SLUG || profiles.get(slug) !== undefined;
   const server = Bun.serve({
     port,
     routes: {
       "/": () => file("admin.html"),
       "/healthz": () => Response.json({ ok: true }),
-      "/overlay/:slug": (req) => (profiles.get(req.params.slug) ? file("overlay.html") : notFound()),
-      "/overlay/:slug/timer": (req) => (profiles.get(req.params.slug) ? file("timer.html") : notFound()),
-      "/overlay/:slug/progress": (req) => (profiles.get(req.params.slug) ? file("progress.html") : notFound()),
+      // `active` pages and streams follow the active profile, and exist even when none is active.
+      "/overlay/:slug": (req) => (known(req.params.slug) ? file("overlay.html") : notFound()),
+      "/overlay/:slug/timer": (req) => (known(req.params.slug) ? file("timer.html") : notFound()),
+      "/overlay/:slug/progress": (req) => (known(req.params.slug) ? file("progress.html") : notFound()),
       "/api/profiles/:slug/stream": (req, srv) =>
-        profiles.get(req.params.slug) ? sseResponse(req, srv, hub, req.params.slug) : notFound(),
+        req.params.slug === ACTIVE_SLUG
+          ? activeSseResponse(req, srv, hub, service)
+          : profiles.get(req.params.slug)
+            ? sseResponse(req, srv, hub, req.params.slug)
+            : notFound(),
       ...Object.fromEntries(Object.entries(STATIC).map(([path, name]) => [path, () => file(name)])),
       ...profileRoutes(service, timers, log, { adminToken }),
       ...sceneRoutes(scenes, twitch, log, { adminToken }),

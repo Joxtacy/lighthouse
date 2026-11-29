@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { Logger } from "../log.ts";
 import { MODES, ValidationError, type Mode } from "../profiles/profile.ts";
-import { NotFoundError, type ProfileService } from "../profiles/service.ts";
+import { NoActiveProfileError, NotFoundError, type ProfileService } from "../profiles/service.ts";
 import { SlugTakenError } from "../profiles/store.ts";
 import { TimerNotFoundError, type TimerService } from "../timer/service.ts";
 import { TIMER_ACTIONS, TimerConflictError, type TimerAction } from "../timer/timer.ts";
@@ -52,7 +52,7 @@ function handlerFactory(log: Logger, opts: ApiOptions) {
       }
       if (err instanceof ValidationError) return error(400, err.message);
       if (err instanceof NotFoundError || err instanceof TimerNotFoundError) return error(404, err.message);
-      if (err instanceof TimerConflictError || err instanceof ConflictError || err instanceof NotLinkedError) return error(409, err.message);
+      if (err instanceof TimerConflictError || err instanceof ConflictError || err instanceof NotLinkedError || err instanceof NoActiveProfileError) return error(409, err.message);
       if (err instanceof WebHostError) return error(502, `room page: ${err.message}`);
       if (err instanceof TwitchError) return error(502, err.message);
       if (err instanceof SlugTakenError) return error(409, err.message);
@@ -85,10 +85,12 @@ export function profileRoutes(profiles: ProfileService, timers: TimerService, lo
     },
     "/api/profiles/:slug/wake": {
       POST: h(async (req) => {
-        await profiles.wakeRoom(param(req, "slug"));
+        await profiles.wakeRoom(profiles.resolve(param(req, "slug")));
         return json({ ok: true });
       }, authed),
     },
+    // For the Stream Deck: curl -fsS -X POST http://host:8080/api/profiles/<slug>/activate
+    "/api/profiles/:slug/activate": { POST: h((req) => json(profiles.activate(param(req, "slug"))), authed) },
     "/api/profiles/:slug/enable": { POST: h((req) => json(profiles.setEnabled(param(req, "slug"), true)), authed) },
     "/api/profiles/:slug/disable": { POST: h((req) => json(profiles.setEnabled(param(req, "slug"), false)), authed) },
     // For the Stream Deck: curl -fsS -X POST http://host:8080/api/profiles/<slug>/mode/toggle
@@ -96,7 +98,7 @@ export function profileRoutes(profiles: ProfileService, timers: TimerService, lo
       POST: h((req) => {
         const mode = param(req, "mode");
         if (mode !== "toggle" && !MODES.includes(mode as Mode)) throw new ValidationError('mode must be "all", "mine" or "toggle"');
-        return json(profiles.setMode(param(req, "slug"), mode as Mode | "toggle"));
+        return json(profiles.setMode(profiles.resolve(param(req, "slug")), mode as Mode | "toggle"));
       }, authed),
     },
     "/api/profiles/:slug/runs/:id": {
@@ -114,7 +116,7 @@ export function profileRoutes(profiles: ProfileService, timers: TimerService, lo
         if (!TIMER_ACTIONS.includes(action as TimerAction)) {
           throw new ValidationError(`timer action must be one of ${TIMER_ACTIONS.join(", ")}`);
         }
-        return json(timers.action(param(req, "slug"), action as TimerAction));
+        return json(timers.action(profiles.resolve(param(req, "slug")), action as TimerAction));
       }, authed),
     },
   };

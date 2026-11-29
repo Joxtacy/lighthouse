@@ -15,6 +15,12 @@
 <main>
   <p id="load-error" class="error" hidden></p>
   <p id="empty" class="muted" hidden>No profiles yet. Create one to get an overlay URL.</p>
+  <section id="active-bar" class="card active-bar" aria-labelledby="active-title" hidden>
+    <h2 id="active-title">Active profile</h2>
+    <p id="active-name" class="active-name"></p>
+    <p class="hint">Point OBS at these once. They follow whichever profile is active, and so do Stream Deck commands with <code>active</code> in place of a slug.</p>
+    <div id="active-urls"></div>
+  </section>
   <ul id="profiles"></ul>
   <section id="scenes" class="card scenes" aria-labelledby="scenes-title">
     <h2 id="scenes-title">Twitch category per OBS scene</h2>

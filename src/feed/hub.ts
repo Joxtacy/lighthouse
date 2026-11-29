@@ -1,5 +1,5 @@
 import { Emitter } from "../emitter.ts";
-import type { Mode, Profile, TimerColors } from "../profiles/profile.ts";
+import { ACTIVE_SLUG, PROFILE_DEFAULTS, PROGRESS_COLOR_DEFAULT, TIMER_COLOR_DEFAULTS, type Mode, type Profile, type TimerColors } from "../profiles/profile.ts";
 import type { TimerView } from "../timer/service.ts";
 import type { ProgressView } from "../progress/service.ts";
 import type { SlotStatus } from "../session/profile-session.ts";
@@ -121,6 +121,26 @@ export class FeedHub extends Emitter<{ event: { slug: string; event: NormalisedE
       events: withEvents ? this.events.recent(slug) : [],
       timer: this.timerSource(slug),
       progress: this.progressSource(slug),
+      serverTime: Date.now(),
+    };
+  }
+
+  /** What the `active` overlays get when no profile is active: nothing to show. */
+  emptySnapshot(): Snapshot {
+    return {
+      config: {
+        slug: ACTIVE_SLUG,
+        name: "",
+        mode: PROFILE_DEFAULTS.mode,
+        fontSize: PROFILE_DEFAULTS.fontSize,
+        maxEntries: PROFILE_DEFAULTS.maxEntries,
+        timerColors: { ...TIMER_COLOR_DEFAULTS },
+        progressColor: PROGRESS_COLOR_DEFAULT,
+      },
+      slots: [],
+      events: [],
+      timer: null,
+      progress: null,
       serverTime: Date.now(),
     };
   }

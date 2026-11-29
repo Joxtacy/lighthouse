@@ -604,6 +604,99 @@ Done 2026-11-29: Public app created (its own app, not shared with Joxtabot), OBS
 5. **OBS and Twitch settings in env.** They only change when restarting the service.
 6. **Stream Deck:** `POST /api/scenes/auto/toggle` and `POST /api/scenes/apply` are included (the admin page needs the same actions anyway) and documented in the README next to the other curl examples.
 
+## Active profile
+
+Planned and built 2026-11-29. All three open questions were decided as proposed (see the end of this section).
+
+### Why
+
+Every overlay URL and Stream Deck command contains a profile's slug, so OBS and the Stream Deck are tied to one profile. I switch between solo games (a server on my PC, `<pc-ip>:38281`) and archipelago.gg games with friends (a room URL, other slots). Today that means editing one profile's server, room URL and slots each time, or re-pointing every OBS source and Stream Deck button.
+
+With an **active profile**, OBS and the Stream Deck point at stable addresses that follow whichever profile is active. Switching is one click or one Stream Deck press. Each profile keeps its own settings, history, timer and past runs.
+
+### How it works
+
+- **`active` becomes a reserved slug** that stands for the active profile wherever it makes sense. Existing pages and commands only change `<slug>` to `active`:
+  - Overlays: `/overlay/active`, `/overlay/active/timer`, `/overlay/active/progress`.
+  - Stream Deck: `/api/profiles/active/mode/:mode`, `/api/profiles/active/timer/:action`, `/api/profiles/active/wake`.
+  - The overlay pages work almost unchanged: they already take the slug from the path and open `/api/profiles/<slug>/stream`.
+- **Profile URLs keep working** (`/overlay/solo-games` etc.), for anyone who wants a fixed one.
+- **Making a profile active** (`POST /api/profiles/:slug/activate`, admin page, Stream Deck):
+  - sets it as the active profile;
+  - enables it and **disables every other profile**, so only the game I'm playing connects, and idle profiles stop retrying sleeping rooms or a local server that isn't running (see open question 1);
+  - is a no-op that still returns 200 when it's already active (it still makes sure the others are disabled). A Stream Deck press is never an error.
+- **Timers aren't touched** by a switch. A running timer is stored as timestamps, so it keeps counting while its profile is disabled, as it does today when a profile is disabled. Switching mid-run is unusual; pause first if needed.
+- **The first profile created** becomes active when none is. **Deleting the active profile** leaves none active.
+- **No active profile** (fresh install, or after deleting the active one): the `active` overlays show nothing, and the control aliases answer 409 "no active profile". No explicit "deactivate" (see open question 3).
+- **Twitch category suggestions** come from the running profiles, so after this they follow the active profile only.
+
+### The `active` stream
+
+`GET /api/profiles/active/stream` (also with `?events=0`) follows the active profile:
+
+- On connect: the active profile's normal snapshot, then its live messages (`event`, `status`, `config`, `timer`, `progress`), exactly as its own stream would send them.
+- **On a switch:** a fresh `snapshot` for the new profile, then only its messages. The feed page already replaces everything on a snapshot (config, legend, history), so the switch is instant and needs no reload.
+- **With no active profile:** an empty snapshot: the default display config, no slots, no events, `timer: null`, `progress: null`. The stream stays open, so the next activation shows up immediately.
+- Small page changes:
+  - the timer page hides the time when a snapshot has `timer: null` (today it keeps the previous one);
+  - the feed page hides the legend when there are no slots;
+  - the progress page already hides itself on `null`.
+- Implementation: a subscriber that holds a hub subscription for the current active slug and swaps it (unsubscribe, subscribe to the new slug, which sends the snapshot) when ProfileService reports a change. Deleting the active profile swaps to the empty state instead of closing the stream.
+
+### API
+
+| Method | Path | |
+|---|---|---|
+| POST 🔒 | `/api/profiles/:slug/activate` | Makes it the active profile, enables it and disables the others. Returns the profile. |
+| GET | `/overlay/active`, `/overlay/active/timer`, `/overlay/active/progress` | The overlay pages, following the active profile. Served even when none is active. |
+| GET | `/api/profiles/active/stream` | The stream above. |
+| POST 🔒 | `/api/profiles/active/mode/:mode`, `/timer/:action`, `/wake` | Same as with a slug, for the active profile. 409 when none is active. |
+
+- `GET /api/profiles`: each profile gets `active: true|false` (additive).
+- Other endpoints don't take `active` (`GET`/`PUT`/`DELETE /api/profiles/active`, runs, enable/disable): it's a reserved slug, so they answer 404 as for any unknown profile.
+
+### Data model
+
+No migration: the active slug is stored in the `settings` table from migration 7 (key `active_profile`). The settings queries move out of `SceneStore` into a small shared `SettingsStore`.
+
+Creating a profile with the slug `active` is rejected ("reserved"). Neither of my instances has a profile with that slug.
+
+### Admin page
+
+- The active profile's card gets an **Active** badge. The others get a **Make active** button (its hint: "disables the other profiles").
+- A bar at the top: "Active: Solo games", with **Copy** buttons for the three `active` overlay URLs, so OBS is set up once.
+- With no active profile, the bar says so and asks to make one active.
+
+### Stream Deck (README)
+
+One button per profile, e.g. "Solo" and "Friends":
+
+```bash
+curl -fsS -X POST -H "Authorization: Bearer <token>" http://<homelab>:8080/api/profiles/solo-games/activate
+```
+
+The timer and mode buttons use `active` in place of the slug, so they never need changing again.
+
+### Using it
+
+- Keep a **solo** profile (server `<pc-ip>:38281`, my solo slots) and a **friends** profile (room URL, my slots in that game).
+- For a new game with friends, edit the friends profile's room URL and slots. Its history clears and a finished timer resets on the new seed (existing behaviour), and its past runs keep each game's room link. A new profile per group game works too.
+- Point OBS's browser sources at the `active` URLs once. After deploying this, press **Make active** once on the profile in use (existing profiles start with none active).
+
+### Tests
+
+- Activating: sets the active profile, enables it, disables the others; repeating it is a no-op.
+- The active stream: snapshot of A; A's events arrive; activate B → snapshot of B, then B's events and not A's; `?events=0` respected; deleting B → empty snapshot, and the stream stays open; activating A again → A's snapshot.
+- Control aliases act on the active profile, and answer 409 when none is active.
+- `active` rejected as a slug; the first profile created becomes active.
+- Manual: in OBS, pressing a "make active" Stream Deck button switches the feed, timer and progress sources within a second, with no source refresh.
+
+### Decisions (2026-11-29, all as proposed)
+
+1. **Should activating disable the other profiles?** Yes: only the game being played connects, and nothing retries in the background. The alternative leaves the other profiles' enabled state alone. That's only useful for following two multiworlds at once, which nothing on stream shows.
+2. **Name: `active` or `live`?** `active`: "live" reads like being live on Twitch, and the Twitch feature already talks about the scene "on program".
+3. **An explicit "deactivate"** (no active profile, so the overlays go empty)? No: hiding the OBS sources or switching scenes does that already, and disabling the active profile stops its connections.
+
 ## Working agreements
 
 - The repo uses **jj** (colocated with git). Use `jj` for version control: `jj describe -m "…"` then `jj new` at milestone boundaries, `jj st` / `jj log` to inspect. Don't push and don't create bookmarks; I'll handle publishing.

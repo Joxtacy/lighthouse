@@ -1,4 +1,4 @@
-// Progress overlay for /overlay/<slug>/progress: checks done/total and games finished.
+// Progress overlay for /overlay/<slug>/progress (or /overlay/active/progress): checks done/total and games finished.
 (() => {
   const slug = decodeURIComponent(location.pathname.split("/").filter(Boolean)[1] || "");
   const panel = document.getElementById("panel");

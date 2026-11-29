@@ -1,4 +1,6 @@
+import { Emitter } from "../emitter.ts";
 import { overlayConfig, type FeedHub, type LegendSlot } from "../feed/hub.ts";
+import type { SettingsStore } from "../settings.ts";
 import type { Logger } from "../log.ts";
 import type { SessionManager } from "../session/manager.ts";
 import { parseProfile, ValidationError, type Mode, type Profile } from "./profile.ts";
@@ -7,13 +9,17 @@ import type { Run } from "../timer/runs.ts";
 import type { TimerService, TimerView } from "../timer/service.ts";
 import type { ProgressService, ProgressView } from "../progress/service.ts";
 import { wakeRoom } from "../webhost/client.ts";
-import { parseRoomUrl } from "./profile.ts";
+import { ACTIVE_SLUG, parseRoomUrl } from "./profile.ts";
+
+const ACTIVE_KEY = "active_profile";
 
 export class NotFoundError extends Error {}
 
 /** A profile as the admin UI sees it. The password is only included where asked for. */
 export interface AdminProfile extends Omit<StoredProfile, "password"> {
   password?: string;
+  /** The active profile: the one the `active` overlay URLs and Stream Deck commands follow. */
+  active: boolean;
   hasPassword: boolean;
   overlayPath: string;
   timerOverlayPath: string;
@@ -24,19 +30,28 @@ export interface AdminProfile extends Omit<StoredProfile, "password"> {
   progress: ProgressView;
 }
 
+/** No profile is active, so the `active` alias has nothing to act on. */
+export class NoActiveProfileError extends Error {
+  constructor() {
+    super("no active profile; make one active in the admin page");
+  }
+}
+
 /**
  * Profile operations: the store is the source of truth; every change is applied to the running
- * sessions and pushed to open overlays.
+ * sessions and pushed to open overlays. `active` is emitted when the active profile changes.
  */
-export class ProfileService {
+export class ProfileService extends Emitter<{ active: { slug: string | null } }> {
   constructor(
     private readonly store: ProfileStore,
     private readonly manager: SessionManager,
     private readonly hub: FeedHub,
     private readonly timers: TimerService,
     private readonly progress: ProgressService,
+    private readonly settings: SettingsStore,
     private readonly log: Logger,
   ) {
+    super();
     manager.on("room", ({ slug, seedName }) => this.roomSeen(slug, seedName));
   }
 
@@ -70,12 +85,48 @@ export class ProfileService {
     return this.view(this.require(slug), withPassword);
   }
 
-  /** Throws ValidationError or SlugTakenError. */
+  /** Throws ValidationError or SlugTakenError. The first profile becomes active when none is. */
   create(input: unknown): AdminProfile {
     const profile = this.store.create(parseProfile(input));
     this.log.info("profile created", { slug: profile.slug });
     this.manager.apply(profile);
+    if (this.activeSlug() === null) this.setActive(profile.slug);
     return this.view(profile, false);
+  }
+
+  /** The active profile's slug, or null when none is active (or it no longer exists). */
+  activeSlug(): string | null {
+    const slug = this.settings.get(ACTIVE_KEY);
+    return slug !== null && this.store.get(slug) ? slug : null;
+  }
+
+  /** Resolves the reserved slug `active` to the active profile's slug; other slugs pass through. */
+  resolve(slug: string): string {
+    if (slug !== ACTIVE_SLUG) return slug;
+    const active = this.activeSlug();
+    if (active === null) throw new NoActiveProfileError();
+    return active;
+  }
+
+  /**
+   * Makes a profile the active one: enables it and disables every other profile, so only the game
+   * being played connects. Repeating it changes nothing (but still makes sure the others are disabled).
+   */
+  activate(slug: string): AdminProfile {
+    const target = this.require(slug);
+    for (const p of this.store.list()) if (p.slug !== slug && p.enabled) this.save(p, { ...p, enabled: false });
+    if (!target.enabled) this.save(target, { ...target, enabled: true });
+    if (this.activeSlug() !== slug) {
+      this.setActive(slug);
+      this.log.info("profile made active", { slug });
+    }
+    return this.view(this.require(slug), false);
+  }
+
+  private setActive(slug: string | null) {
+    if (slug === null) this.settings.delete(ACTIVE_KEY);
+    else this.settings.set(ACTIVE_KEY, slug);
+    this.emit("active", { slug });
   }
 
   /**
@@ -119,8 +170,10 @@ export class ProfileService {
   }
 
   delete(slug: string) {
+    const wasActive = this.settings.get(ACTIVE_KEY) === slug;
     if (!this.store.delete(slug)) throw new NotFoundError(`no profile "${slug}"`);
     this.manager.stop(slug);
+    if (wasActive) this.setActive(null); // before removeProfile, so active streams swap instead of closing
     this.hub.removeProfile(slug);
     this.log.info("profile deleted", { slug });
   }
@@ -146,6 +199,7 @@ export class ProfileService {
     return {
       ...rest,
       ...(withPassword ? { password } : {}),
+      active: this.settings.get(ACTIVE_KEY) === p.slug,
       hasPassword: password !== "",
       overlayPath: `/overlay/${p.slug}`,
       timerOverlayPath: `/overlay/${p.slug}/timer`,

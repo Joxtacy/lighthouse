@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { SettingsStore } from "../settings.ts";
 import type { Category } from "../twitch/api.ts";
 
 export interface SceneMapping {
@@ -26,11 +27,13 @@ const toMapping = (r: Row): SceneMapping => ({
 /** scene_categories (OBS scene name → Twitch category) and the auto switch setting. */
 export class SceneStore {
   private readonly q;
+  private readonly settings: SettingsStore;
 
   constructor(
     private readonly db: Database,
     private readonly now: () => number = Date.now,
   ) {
+    this.settings = new SettingsStore(db);
     this.q = {
       list: db.query<Row, []>("SELECT * FROM scene_categories ORDER BY scene_name"),
       get: db.query<Row, { scene: string }>("SELECT * FROM scene_categories WHERE scene_name = $scene"),
@@ -41,10 +44,6 @@ export class SceneStore {
       ),
       delete: db.query<unknown, { scene: string }>("DELETE FROM scene_categories WHERE scene_name = $scene"),
       rename: db.query<unknown, { from: string; to: string }>("UPDATE scene_categories SET scene_name = $to WHERE scene_name = $from"),
-      getSetting: db.query<{ value: string }, { key: string }>("SELECT value FROM settings WHERE key = $key"),
-      setSetting: db.query<unknown, { key: string; value: string }>(
-        "INSERT INTO settings (key, value) VALUES ($key, $value) ON CONFLICT (key) DO UPDATE SET value = $value",
-      ),
     };
   }
 
@@ -78,10 +77,10 @@ export class SceneStore {
 
   /** Auto switch; on unless turned off. */
   get auto(): boolean {
-    return this.q.getSetting.get({ key: AUTO_KEY })?.value !== "0";
+    return this.settings.get(AUTO_KEY) !== "0";
   }
 
   set auto(on: boolean) {
-    this.q.setSetting.run({ key: AUTO_KEY, value: on ? "1" : "0" });
+    this.settings.set(AUTO_KEY, on ? "1" : "0");
   }
 }

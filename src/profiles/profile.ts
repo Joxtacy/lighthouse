@@ -21,6 +21,9 @@ export interface Profile {
   progressColor: string;
 }
 
+/** Reserved slug: overlay URLs and control endpoints with it follow the active profile. */
+export const ACTIVE_SLUG = "active";
+
 export const PROGRESS_COLOR_DEFAULT = "#7fc1c6";
 
 /** A WebHost room page URL split into what the API calls need. */
@@ -79,6 +82,7 @@ export function parseProfile(input: unknown): Profile {
   if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(slug)) {
     throw new ValidationError("slug may contain only a-z, 0-9 and '-', and must start and end with a letter or digit");
   }
+  if (slug === ACTIVE_SLUG) throw new ValidationError(`"${ACTIVE_SLUG}" is reserved: it stands for the active profile`);
 
   const rawSlots = typeof o.slots === "string" ? o.slots.split(",") : o.slots;
   if (!Array.isArray(rawSlots) || rawSlots.some((s) => typeof s !== "string")) {

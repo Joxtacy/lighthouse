@@ -142,3 +142,13 @@ dialog::backdrop { background: rgba(5, 10, 18, .7); }
 .cat-options { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; }
 .cat-option { width: 100%; display: flex; align-items: center; gap: .6rem; text-align: left; color: var(--text); border-color: var(--border); }
 .cat-option[aria-current="true"] { border-color: var(--teal); }
+
+/* Active profile */
+.active-bar { margin: 0 0 .9rem; }
+.active-bar h2 { margin: 0 0 .3rem; }
+.active-name { margin: 0 0 .3rem; font-size: 1.05rem; }
+.active-name strong { color: var(--teal); }
+#active-urls { display: grid; gap: .5rem; margin-top: .6rem; }
+#active-urls .url { margin: 0; }
+#active-urls .url button { min-width: 11.5rem; }
+.card.active { border-color: var(--teal); }

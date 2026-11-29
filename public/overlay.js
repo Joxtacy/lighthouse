@@ -1,4 +1,4 @@
-// Overlay for /overlay/<slug>: renders the feed from the service's SSE stream.
+// Overlay for /overlay/<slug> (or /overlay/active, following the active profile): renders the feed from the service's SSE stream.
 // Events arrive normalised (names and colours resolved); this only filters and draws.
 (() => {
   const slug = decodeURIComponent(location.pathname.split("/").filter(Boolean)[1] || "");
@@ -80,6 +80,7 @@
     mode.className = "chip mode";
     mode.textContent = config.mode === "all" ? "Whole feed" : "My slots";
     legendEl.replaceChildren(...chips, mode);
+    legendEl.hidden = slots.length === 0; // no profile (the `active` URL with none active)
   }
 
   function applyConfig(c) {

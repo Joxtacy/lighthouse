@@ -4,6 +4,7 @@ Self-hosted stream tools, built around [Archipelago](https://archipelago.gg). It
 
 - **Profiles:** a server, its password, your slots, and display options. They're stored in SQLite and managed in a web UI.
 - **Overlay:** each profile gets a stable URL, `/overlay/<slug>`, to use as an OBS browser source. The page is transparent apart from its entry panels.
+- **Active profile:** OBS and the Stream Deck can point at `active` instead of a profile, and follow whichever profile you make active. Switching between, say, solo games and a game with friends is one click or one button.
 - **Modes:** *Whole feed* or *Only my slots*. Switch from a Stream Deck with one HTTP call, and the overlay changes immediately.
 - **Run timer:** a separate overlay, `/overlay/<slug>/timer`, that stops by itself when your slots reach their goal. Finished runs are kept in a list in the admin page.
 - **Progress:** a separate overlay, `/overlay/<slug>/progress`, with checks done out of the total and games finished. With an archipelago.gg room URL it covers the whole multiworld, and the service also finds the room's current port by itself.
@@ -90,6 +91,18 @@ What the overlay shows:
 - **Left edge:** each entry is marked with the colour of the slot it involves. Progression items received by one of your slots get a thicker marker.
 - **Notices:** a short line appears when a slot disconnects or its connection is refused, e.g. "unknown slot name" or "wrong password". No server or password details are ever shown.
 - **Hidden:** `!commands` that players type (`!hint …`, `!countdown`) are left out.
+
+## Switching between games: the active profile
+
+Keep one profile per kind of game, e.g. **solo** (your PC's Archipelago server, your solo slots) and **friends** (an archipelago.gg room URL, your slots there). One of them is **active**.
+
+- **OBS:** use the `active` URLs, shown at the top of the admin page: `/overlay/active`, `/overlay/active/timer` and `/overlay/active/progress`. They follow the active profile, so OBS never needs changing.
+- **Switching:** press **Make active** on a profile in the admin page, or a Stream Deck button (below). The overlays switch within a second, without refreshing the sources.
+- **Only the active profile connects:** making a profile active enables it and disables the others, so idle profiles don't keep retrying a sleeping room or a server that isn't running.
+- **Each profile keeps its own** settings, feed history, timer and past runs. A running timer keeps counting while its profile is inactive, so pause it before switching away mid-run.
+- **A new game with friends:** edit the friends profile's room URL and slots. Its feed history clears and a finished timer resets when it reaches the new multiworld, and its past runs keep each game's room link. A profile per game works too.
+- The first profile you create becomes active. If you delete the active profile, none is active and the `active` overlays show nothing until you make another one active.
+- Each profile's own URLs (`/overlay/<slug>` and so on) keep working, if you want a source fixed to one profile. `active` can't be used as a slug.
 
 ## Run timer
 
@@ -189,6 +202,14 @@ StreamController is a Flatpak, and command actions run inside its sandbox. That 
 flatpak override --user --share=network com.core447.StreamController
 ```
 
+To switch the active profile (one button per profile):
+
+```bash
+curl -fsS -X POST http://homelab:8080/api/profiles/solo/activate
+```
+
+Every command below also works with `active` in place of the slug, e.g. `/api/profiles/active/timer/toggle`. It then acts on the active profile, so the buttons never need changing. With no active profile, it answers 409.
+
 For the run timer:
 
 ```bash
@@ -215,6 +236,8 @@ You can also enable or disable a profile's connections the same way: `POST /api/
 
 ## HTTP API
 
+**The `active` alias:** in the overlay pages (`/overlay/active`, `/timer`, `/progress`), the stream (`/api/profiles/active/stream`) and the mode, timer and wake endpoints, the slug `active` stands for the active profile. Its stream sends a fresh `snapshot` whenever another profile is made active, and an empty one (no slots, events, timer or progress) while none is. Other endpoints treat `active` as an unknown profile. Each profile in `GET /api/profiles` has `active: true|false`.
+
 Every request and response body is JSON. Errors come back as `{ "error": "message" }` with status 400, 401, 404 or 409. 🔒 marks endpoints that need the bearer token when `ADMIN_TOKEN` is set.
 
 | Method | Path | |
@@ -228,6 +251,7 @@ Every request and response body is JSON. Errors come back as `{ "error": "messag
 | PUT 🔒 | `/api/profiles/:slug` | Update any fields except `slug`. Leaving out `password` keeps the current one. Changing server, password or slots reconnects. |
 | DELETE 🔒 | `/api/profiles/:slug` | Delete the profile and its history |
 | POST 🔒 | `/api/profiles/:slug/enable`, `/disable` | Start or stop its connections |
+| POST 🔒 | `/api/profiles/:slug/activate` | Makes it the active profile: enables it and disables the others. Repeating it changes nothing. Returns the profile. |
 | POST 🔒 | `/api/profiles/:slug/mode/:mode` | `all`, `mine` or `toggle` |
 | DELETE 🔒 | `/api/profiles/:slug/runs/:id` | Deletes one past run. 204, or 404 if the profile has no such run. |
 | POST 🔒 | `/api/profiles/:slug/timer/:action` | `start`, `pause`, `resume`, `toggle`, `reset` or `finish`. Returns the timer. Repeating an action that already took effect does nothing. An action that makes no sense in the current state (e.g. `pause` before start) returns 409. |

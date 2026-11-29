@@ -285,10 +285,11 @@
       h("button", { type: "button", "data-action": `mode-${mode}`, "aria-pressed": String(p.mode === mode), onclick: () => setMode(p, mode) }, label);
     const timerParts = renderTimer(p);
     const progressParts = renderProgress(p);
-    const el = h("li", { class: "card" + (p.enabled ? "" : " disabled") },
+    const el = h("li", { class: "card" + (p.enabled ? "" : " disabled") + (p.active ? " active" : "") },
       h("div", { class: "card-head" },
         h("h2", {}, p.name),
         h("span", { class: "muted" }, p.slug),
+        p.active ? h("span", { class: "badge on" }, "active") : null,
         h("span", { class: "badge" + (p.enabled ? " on" : "") }, p.enabled ? "enabled" : "disabled"),
       ),
       h("p", { class: "meta" },
@@ -300,6 +301,8 @@
       timerParts.el,
       progressParts.el,
       h("div", { class: "card-actions" },
+        p.active ? null : h("button", { type: "button", "data-action": "activate", title: "Enables this profile and disables the others",
+          onclick: () => activate(p) }, "Make active"),
         h("button", { type: "button", "data-action": "enabled", onclick: () => toggleEnabled(p) }, p.enabled ? "Disable" : "Enable"),
         h("button", { type: "button", "data-action": "edit", onclick: () => openEdit(p.slug) }, "Edit"),
         h("button", { type: "button", "data-action": "preview", onclick: () => openPreview(p) }, "Preview"),
@@ -316,6 +319,7 @@
   /** Rebuilds a card only when its settings change; otherwise just its status chips (no focus loss). */
   function render(profiles) {
     $("empty").hidden = profiles.length > 0;
+    renderActiveBar(profiles);
     const seen = new Set();
     const ordered = profiles.map((p) => {
       seen.add(p.slug);
@@ -386,6 +390,38 @@
       alert(err.message);
     }
     refresh();
+  }
+
+  async function activate(p) {
+    try {
+      await api("POST", `/api/profiles/${encodeURIComponent(p.slug)}/activate`);
+    } catch (err) {
+      alert(err.message);
+    }
+    refresh();
+  }
+
+  // The `active` overlay URLs never change; only the name shown does.
+  const ACTIVE_URLS = [
+    ["Feed", "/overlay/active", "copy-active-feed"],
+    ["Timer", "/overlay/active/timer", "copy-active-timer"],
+    ["Progress", "/overlay/active/progress", "copy-active-progress"],
+  ];
+  $("active-urls").replaceChildren(...ACTIVE_URLS.map(([label, path, action]) => {
+    const input = h("input", { readonly: true, value: location.origin + path, "aria-label": `Active ${label.toLowerCase()} overlay URL` });
+    const btn = h("button", { type: "button", "data-action": action, onclick: () => copy(input, btn) }, `Copy ${label.toLowerCase()} URL`);
+    return h("div", { class: "url" }, input, btn);
+  }));
+
+  function renderActiveBar(profiles) {
+    $("active-bar").hidden = profiles.length === 0;
+    const active = profiles.find((p) => p.active);
+    const text = active ? `Active: ${active.name}` : "No active profile";
+    if ($("active-name").dataset.text === text) return;
+    $("active-name").dataset.text = text;
+    $("active-name").replaceChildren(...(active
+      ? ["Active: ", h("strong", {}, active.name)]
+      : ["No active profile. Press ", h("strong", {}, "Make active"), " on the one you're playing."]));
   }
 
   async function toggleEnabled(p) {

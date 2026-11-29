@@ -13,6 +13,7 @@ import { TimerService } from "./timer/service.ts";
 import { ProgressService } from "./progress/service.ts";
 import { RunStore } from "./timer/runs.ts";
 import { TimerStore } from "./timer/store.ts";
+import { SettingsStore } from "./settings.ts";
 import { DEFAULT_OBS_TIMING, ObsClient, type ObsTiming } from "./obs/client.ts";
 import { SceneCategoryService } from "./scenes/service.ts";
 import { SceneStore } from "./scenes/store.ts";
@@ -54,7 +55,8 @@ export function startService(opts: ServiceOptions): Service {
   const hub = new FeedHub(manager, store, new EventStore(opts.db, opts.historySize), log);
   const timers = new TimerService(new TimerStore(opts.db), new RunStore(opts.db), store, manager, hub, log);
   const progress = new ProgressService(store, manager, hub, log, opts.progressPollMs, opts.progressCatchUpMs);
-  const profiles = new ProfileService(store, manager, hub, timers, progress, log);
+  const settings = new SettingsStore(opts.db);
+  const profiles = new ProfileService(store, manager, hub, timers, progress, settings, log);
   if (opts.logEvents ?? true) {
     const colour = process.stdout.isTTY ?? false;
     hub.on("event", ({ slug, event }) => console.log(formatEvent(slug, event, colour)));

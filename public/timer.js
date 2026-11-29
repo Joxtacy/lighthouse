@@ -1,4 +1,4 @@
-// Run timer overlay for /overlay/<slug>/timer. Renders elapsed time locally from server timestamps
+// Run timer overlay for /overlay/<slug>/timer (or /overlay/active/timer, following the active profile). Renders elapsed time locally from server timestamps
 // (corrected for clock offset); the server only sends a message when the timer's state changes.
 (() => {
   const slug = decodeURIComponent(location.pathname.split("/").filter(Boolean)[1] || "");
@@ -74,6 +74,8 @@
     es.addEventListener("snapshot", (e) => {
       const snap = JSON.parse(e.data);
       colors = { ...DEFAULT_COLORS, ...snap.config.timerColors };
+      // No timer: the `active` URL with no active profile. Hidden, but still laid out so fit() can measure.
+      box.style.visibility = snap.timer ? "" : "hidden";
       if (snap.timer) apply(snap.timer, snap.serverTime);
     });
     es.addEventListener("timer", (e) => {
