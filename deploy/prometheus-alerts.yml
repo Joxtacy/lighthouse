@@ -1,0 +1,51 @@
+# Alert rules for Prometheus (routed by Alertmanager to ntfy). On the homelab this file is
+# promon/prometheus/lighthouse-alerts.yml in Joxtacy/homelab, listed under rule_files: in prometheus.yml,
+# with the lighthouse scrape job (GET /metrics). Tests: prometheus-alerts.test.yml next to this file
+# (promtool test rules). All warnings: Lighthouse only matters while streaming.
+groups:
+  - name: lighthouse
+    rules:
+      - alert: LighthouseDown
+        expr: up{job="lighthouse"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Lighthouse is down
+          description: Prometheus can't scrape Lighthouse ({{ $labels.instance }}) for 5 minutes. The overlays, the Stream Deck buttons and the Twitch category switching don't work.
+
+      - alert: LighthouseMissing
+        expr: absent(up{job="lighthouse"})
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Lighthouse isn't being scraped
+          description: There's no lighthouse scrape target at all. Was the scrape config removed?
+
+      - alert: LighthouseBackupStale
+        expr: time() - lighthouse_backup_newest_timestamp_seconds > 2 * 86400
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: Lighthouse's backups are stale
+          description: The newest database backup is {{ $value | humanizeDuration }} old (or there is none). Backups should happen daily; see "backup failed" in the Lighthouse logs.
+
+      - alert: LighthouseTwitchUnlinked
+        expr: lighthouse_twitch_linked == 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: Lighthouse's Twitch link is gone
+          description: Lighthouse isn't linked to Twitch, so it can't change the stream category. The link expired or was rejected; link again in the admin page.
+
+      - alert: LighthouseTwitchRefreshStale
+        expr: time() - lighthouse_twitch_refreshed_timestamp_seconds > 3 * 86400
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: Lighthouse can't refresh its Twitch link
+          description: The Twitch tokens weren't refreshed for {{ $value | humanizeDuration }} (it should happen daily). The link expires 30 days after the last refresh; check the Lighthouse logs.

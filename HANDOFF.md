@@ -731,6 +731,74 @@ scene_mappings   scene_name pk, kind ('category' | 'slot'), game_id, game_name, 
 game_categories  ap_game pk, game_id, game_name, box_art_url, confirmed 0/1, updated_at
 ```
 
+## Monitoring and backups
+
+Planned 2026-11-29, built 2026-11-30 as planned. The database now holds things worth keeping: past runs, every game's confirmed Twitch category, the scene settings and the Twitch link. And nothing tells me when Lighthouse is down, or when the Twitch link is about to expire, until a stream goes wrong.
+
+Both fit what the homelab already does (see the homelab README, "Alerts" and "Minecraft"): Prometheus in `promon` scrapes each app's `/metrics`, alert rules live in the app's repo with promtool tests and are copied to `promon/prometheus/`, Alertmanager sends them to ntfy. Backups sit next to the data on the same server, kept 14 days, like Minecraft's.
+
+### Backups
+
+- **Daily, made by Lighthouse itself** with `VACUUM INTO`: a consistent copy while the service runs (WAL included), compacted, and a plain SQLite file to restore. No sidecar container, no `sqlite3` binary in the image.
+- **Before every migration** too: opening a database with an older schema first copies it to `lighthouse-<time>-pre-v<N>.db` (N: the old version). If that copy fails, the database isn't migrated and the service doesn't start. That's the backup that matters most, since a migration is the only thing that rewrites tables.
+- **Where:** `BACKUP_DIR`, default `backups/` next to the database (`/data/backups` in Docker, so in the stack's `data` volume). Files are `lighthouse-<yyyymmdd>T<hhmmss>Z.db` (UTC; the time in the name is what counts, not the mtime), written to `<name>.tmp` and renamed, so a half-written file never counts. Leftover `.tmp` files are deleted at start.
+- **When:** an hourly check makes a backup when the newest one is over 24 hours old. So the first start makes one, and restarts and redeploys don't add more.
+- **Kept:** the newest `BACKUP_KEEP` files (default 14; `0` turns backups off). Pre-migration copies count towards it.
+- **What it protects against:** a bad migration, a corrupted file, deleting a profile by mistake. Not the server's disk dying: they're on the same disk, as Minecraft's are. An off-server copy can come later if I want one.
+- **Restore** (README): stop the stack, copy the backup over `lighthouse.db`, delete `lighthouse.db-wal` and `-shm`, start it. Backups hold the Twitch tokens, like the database.
+
+### Metrics
+
+`GET /metrics`, Prometheus text format, written by hand (no client library). Open like `/healthz`: nothing in it is secret.
+
+| Metric | |
+|---|---|
+| `process_start_time_seconds` | Standard; shows restarts in Grafana. |
+| `lighthouse_obs_connected` | 1 when obs-websocket is online. Not alerted on: OBS is closed when I'm not streaming. |
+| `lighthouse_twitch_linked` | 1 when linked (only with `TWITCH_CLIENT_ID` set). |
+| `lighthouse_twitch_refreshed_timestamp_seconds` | When the tokens were last refreshed. Refreshing daily keeps the 30-day refresh token alive; if it stops, this goes stale long before the link expires. |
+| `lighthouse_backup_newest_timestamp_seconds` | The newest backup's time (0 if none). |
+| `lighthouse_backup_count` | Backups in `BACKUP_DIR`. |
+
+### Alerts (`deploy/prometheus-alerts.yml`, with `deploy/prometheus-alerts.test.yml`, run in CI with promtool)
+
+All `warning`: Lighthouse only matters while I stream, so nothing here should wake me at night.
+
+| Alert | When |
+|---|---|
+| `LighthouseDown` | `up{job="lighthouse"} == 0` for 5 minutes. |
+| `LighthouseMissing` | No `lighthouse` scrape target for 10 minutes. |
+| `LighthouseBackupStale` | The newest backup is over 2 days old (or there is none), for an hour. |
+| `LighthouseTwitchUnlinked` | Not linked for 15 minutes: the link expired or was rejected. Link again in the admin page. |
+| `LighthouseTwitchRefreshStale` | Linked, but the tokens weren't refreshed for 3 days: the link expires in under 27. |
+
+### Homelab changes (Joxtacy/homelab)
+
+- `promon/prometheus/prometheus.yml`: a `lighthouse` scrape job on the homelab's port 8080, every 30 s, and `lighthouse-alerts.yml` under `rule_files:`.
+- `promon/prometheus/lighthouse-alerts.yml` and `lighthouse-alerts.test.yml`, copied from this repo. deploy.sh runs promtool on them before reloading Prometheus. **Change the rules here first**, then copy them.
+- README: a Lighthouse section (alerts, where the backups are), pointing here for restoring.
+
+### Code layout
+
+- `src/backup.ts`: `backupName`, `listBackups`, `backupInto` (VACUUM INTO a temporary file, then rename) and `BackupService` (start/stop, `runIfDue`, `backupNow`, `stats`).
+- `src/db.ts`: `openDatabase(path, { backupDir, log, now })` makes the pre-migration copy.
+- `src/http/metrics.ts`: `renderMetrics(MetricsSource)`; each part is null when not configured, and its metrics are left out.
+- `src/main.ts`: `ServiceOptions.backup`, `Service.backups`; `TwitchAuth.refreshedAt()` feeds the Twitch metric.
+
+### Config
+
+| Variable | Default | |
+|---|---|---|
+| `BACKUP_DIR` | `backups` next to `DB_PATH` | Where backups go. |
+| `BACKUP_KEEP` | `14` | Backups kept; `0` turns them off. |
+
+### Tests
+
+- Backup: makes a readable copy with the same rows; none when the newest is under 24 h old; prunes to `BACKUP_KEEP`; `0` makes none; a leftover temporary file is ignored and cleaned up.
+- Pre-migration copy: opening a v7 database leaves a `pre-v7` copy that still opens at v7; a fresh or current database makes none.
+- `/metrics`: the text format parses, values follow OBS state, the Twitch link and backups.
+- Alert rules: promtool tests for each alert firing and not firing.
+
 ## Working agreements
 
 - The repo uses **jj** (colocated with git). Use `jj` for version control: `jj describe -m "…"` then `jj new` at milestone boundaries, `jj st` / `jj log` to inspect. Don't push and don't create bookmarks; I'll handle publishing.

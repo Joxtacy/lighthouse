@@ -1,3 +1,4 @@
+import { dirname, join } from "node:path";
 import { isLogLevel, type LogLevel } from "./log.ts";
 
 export interface Config {
@@ -16,6 +17,10 @@ export interface Config {
   obsPassword: string;
   /** Client ID of the Twitch app (client type Public). Unset: no Twitch integration. */
   twitchClientId: string | undefined;
+  /** Where daily and pre-migration backups go. Null: backups are off (BACKUP_KEEP=0, or an in-memory database). */
+  backupDir: string | null;
+  /** Backups kept. */
+  backupKeep: number;
 }
 
 function int(env: Record<string, string | undefined>, key: string, def: number, min: number, max: number): number {
@@ -44,15 +49,20 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (!isLogLevel(logLevel)) throw new Error(`LOG_LEVEL must be one of debug, info, warn, error (got "${env.LOG_LEVEL}")`);
   const port = Number(env.PORT ?? 8080);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`PORT must be a port number (got "${env.PORT}")`);
+  const dbPath = env.DB_PATH ?? "data/lighthouse.db";
+  const backupKeep = int(env, "BACKUP_KEEP", 14, 0, 1000);
+  const backupDir = backupKeep === 0 || dbPath === ":memory:" ? null : env.BACKUP_DIR?.trim() || join(dirname(dbPath), "backups");
   return {
     port,
     logLevel,
     logEvents: !["0", "false", "no"].includes((env.LOG_EVENTS ?? "1").toLowerCase()),
-    dbPath: env.DB_PATH ?? "data/lighthouse.db",
+    dbPath,
     adminToken: env.ADMIN_TOKEN?.trim() || undefined,
     historySize: int(env, "HISTORY_SIZE", 200, 50, 5000),
     obsUrl: obsUrl(env.OBS_URL),
     obsPassword: env.OBS_PASSWORD ?? "",
     twitchClientId: env.TWITCH_CLIENT_ID?.trim() || undefined,
+    backupDir,
+    backupKeep,
   };
 }

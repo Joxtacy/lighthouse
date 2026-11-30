@@ -8,7 +8,7 @@ import { startFakeServer, type FakeServer } from "./fake-ap-server.ts";
 import { startFakeObs, type FakeObs } from "./fake-obs.ts";
 import { startFakeTwitch, type FakeTwitch } from "./fake-twitch.ts";
 import { GAMES, SLOTS } from "./fixtures/world.ts";
-import { FAST_TIMING, waitFor } from "./helpers.ts";
+import { FAST_TIMING, parseMetrics, waitFor } from "./helpers.ts";
 
 setLogLevel("error");
 const OBS_TIMING: ObsTiming = { backoffBaseMs: 20, backoffMaxMs: 100, authRetryMs: 5_000, handshakeTimeoutMs: 1_000, requestTimeoutMs: 1_000 };
@@ -96,6 +96,9 @@ describe("Twitch category per OBS scene", () => {
       [2, "Sora", "Hollow Knight"],
     ]);
     expect(await call("GET", "/api/twitch/categories?query=metroid")).toMatchObject({ status: 409 });
+    const m = parseMetrics(await (await fetch(service.url + "/metrics")).text());
+    expect(m).toMatchObject({ lighthouse_obs_connected: 1, lighthouse_twitch_linked: 0 });
+    expect(m).not.toHaveProperty("lighthouse_twitch_refreshed_timestamp_seconds");
   });
 
   test("linking with the device code flow", async () => {
@@ -107,6 +110,9 @@ describe("Twitch category per OBS scene", () => {
     expect(v.twitch).toEqual({ state: "linked", login: "joxtacy" });
     expect(JSON.stringify(v)).not.toContain("access-");
     expect(JSON.stringify(v)).not.toContain("refresh-");
+    const m = parseMetrics(await (await fetch(service.url + "/metrics")).text());
+    expect(m.lighthouse_twitch_linked).toBe(1);
+    expect(Math.abs(m.lighthouse_twitch_refreshed_timestamp_seconds! - Date.now() / 1000)).toBeLessThan(10);
   });
 
   test("search, and suggestions from the AP games once linked", async () => {

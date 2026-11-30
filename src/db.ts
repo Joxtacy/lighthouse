@@ -1,6 +1,8 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { backupInto, backupName } from "./backup.ts";
+import type { Logger } from "./log.ts";
 
 /** Schema changes in order. user_version records how many have been applied. Never edit an applied entry; append. */
 const MIGRATIONS = [
@@ -125,8 +127,19 @@ const MIGRATIONS = [
    )`,
 ];
 
-/** Opens (creating if needed) the database and applies pending migrations. Use ":memory:" for tests. */
-export function openDatabase(path: string): Database {
+export interface OpenOptions {
+  /** Where to copy an existing database before migrating it (see backup.ts). Unset: no copy. */
+  backupDir?: string;
+  log?: Logger;
+  now?: () => number;
+}
+
+/**
+ * Opens (creating if needed) the database and applies pending migrations. Use ":memory:" for tests.
+ * With `backupDir`, a database with data at an older schema is copied there first; if that fails, it
+ * isn't migrated (throws).
+ */
+export function openDatabase(path: string, opts: OpenOptions = {}): Database {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
   const db = new Database(path, { create: true, strict: true });
   db.exec("PRAGMA journal_mode = WAL");
@@ -136,6 +149,10 @@ export function openDatabase(path: string): Database {
   const { user_version: version } = db.query("PRAGMA user_version").get() as { user_version: number };
   if (version > MIGRATIONS.length) {
     throw new Error(`database schema version ${version} is newer than this build supports (${MIGRATIONS.length})`);
+  }
+  if (version > 0 && version < MIGRATIONS.length && opts.backupDir && path !== ":memory:") {
+    const file = backupInto(db, opts.backupDir, backupName((opts.now ?? Date.now)(), version));
+    opts.log?.info("backup made before migrating", { file: file.name, from: version, to: MIGRATIONS.length });
   }
   for (let v = version; v < MIGRATIONS.length; v++) {
     db.transaction(() => {

@@ -41,6 +41,8 @@ All configuration is through environment variables.
 | `OBS_URL` | unset | obs-websocket address, e.g. `ws://192.168.1.20:4455` (`host:port` works too). Unset turns off following OBS scenes. |
 | `OBS_PASSWORD` | empty | obs-websocket password. |
 | `TWITCH_CLIENT_ID` | unset | Client ID of your Twitch app (client type Public). Unset turns off changing the Twitch category. |
+| `BACKUP_DIR` | `backups` next to `DB_PATH` (`/data/backups` in Docker) | Where daily and pre-upgrade backups go. |
+| `BACKUP_KEEP` | `14` | Backups kept, newest first. `0` turns backups off. |
 
 For local runs, put these in a `.env` file in the repository root; Bun reads it by itself. `.env` is ignored by git, jj and Docker builds.
 
@@ -59,7 +61,7 @@ docker run -d --name lighthouse -p 8080:8080 -v lighthouse-data:/data -e ADMIN_T
 
 **Volume:** `/data` holds `lighthouse.db` plus its `-wal` and `-shm` files. A named volume gets the right owner automatically. For a bind mount, make the host directory writable by uid 1000 (`chown 1000:1000 <dir>`).
 
-**Backup:** stop the container and copy the three files, or run `sqlite3 /path/lighthouse.db ".backup lighthouse-backup.db"` while it runs.
+**Backups:** see [Backups and monitoring](#backups-and-monitoring). They land in `/data/backups`, in the same volume.
 
 **Networking:** the container only needs outbound access to the Archipelago servers (and, for the Twitch category, to `id.twitch.tv`, `api.twitch.tv` and OBS on your PC), and inbound access from OBS, the Stream Deck machine and your browser on the LAN. If a profile points at an Archipelago server running on the Docker host itself, a host firewall may block traffic from the Docker bridge. In that case, allow it or use `network_mode: host`.
 
@@ -238,6 +240,66 @@ curl -fsS -X POST http://homelab:8080/api/scenes/apply
 
 You can also enable or disable a profile's connections the same way: `POST /api/profiles/<slug>/enable` and `/disable`.
 
+## Backups and monitoring
+
+### Backups
+
+Lighthouse backs up its database by itself, into `BACKUP_DIR`:
+
+- **Daily:** checked at start and every hour; a backup is made when the newest one is a day old. Restarts and redeploys don't add extra ones.
+- **Before an upgrade** that changes the database (a migration): `lighthouse-<time>-pre-v<N>.db`, where N is the old schema version. Restore that one to go back to the previous image.
+- **Kept:** the newest `BACKUP_KEEP` (14) of both kinds together; older ones are deleted.
+- Each is a complete SQLite file named `lighthouse-<yyyymmdd>T<hhmmss>Z.db` (UTC), made with `VACUUM INTO` while the service runs.
+- They sit on the same disk as the database: they cover a bad upgrade, a damaged file or deleting something by mistake, not the disk dying. They hold the Twitch tokens, like the database.
+
+In Docker they're in the `data` volume. To list them, or to copy one out to the current directory:
+
+```bash
+docker exec lighthouse ls -l /data/backups
+docker cp lighthouse:/data/backups/lighthouse-20261130T043000Z.db .
+```
+
+(`lighthouse` is the container's name; with Compose or Portainer it's something like `lighthouse-lighthouse-1`, see `docker ps`.)
+
+**To restore:** stop the container, then, in the volume, replace `lighthouse.db` with the backup and delete `lighthouse.db-wal` and `lighthouse.db-shm`. A throwaway container can do that while Lighthouse is stopped (use the volume's real name from `docker volume ls`, e.g. `lighthouse_data`):
+
+```bash
+docker run --rm -v lighthouse_data:/data alpine sh -c \
+  'cp /data/backups/lighthouse-20261130T043000Z.db /data/lighthouse.db && rm -f /data/lighthouse.db-wal /data/lighthouse.db-shm && chown 1000:1000 /data/lighthouse.db'
+```
+
+Then start it again. Restoring a `pre-v<N>` backup needs the image from before the upgrade (a `sha-…` tag): a newer image would just migrate it again.
+
+### Monitoring
+
+`GET /metrics` serves metrics in Prometheus's text format, open like `/healthz`:
+
+| Metric | |
+|---|---|
+| `process_start_time_seconds` | When the process started. |
+| `lighthouse_obs_connected` | 1 when connected to OBS (only with `OBS_URL` set). |
+| `lighthouse_twitch_linked` | 1 when the Twitch channel is linked (only with `TWITCH_CLIENT_ID` set). |
+| `lighthouse_twitch_refreshed_timestamp_seconds` | When the Twitch tokens were last refreshed (while linked). The link expires 30 days after this; Lighthouse refreshes daily. |
+| `lighthouse_backup_newest_timestamp_seconds` | When the newest backup was made, 0 if there are none (with backups on). |
+| `lighthouse_backup_count` | Backups in `BACKUP_DIR`. |
+
+Scrape it with a job like:
+
+```yaml
+- job_name: lighthouse
+  scrape_interval: 30s
+  static_configs:
+    - targets: ["<homelab>:8080"]
+```
+
+`deploy/prometheus-alerts.yml` has alert rules for it, all warnings: Lighthouse down for 5 minutes or missing, backups over 2 days old, Twitch unlinked for 15 minutes, and the Twitch tokens not refreshed for 3 days (weeks before the link would expire). Their promtool tests are in `deploy/prometheus-alerts.test.yml`, run in CI:
+
+```bash
+docker run --rm -v "$PWD/deploy:/rules:ro" -w /rules --entrypoint promtool prom/prometheus:v3.15.0 test rules prometheus-alerts.test.yml
+```
+
+The rules job name is `lighthouse`; keep the scrape job's name the same.
+
 ## HTTP API
 
 **The `active` alias:** in the overlay pages (`/overlay/active`, `/timer`, `/progress`), the stream (`/api/profiles/active/stream`) and the mode, timer and wake endpoints, the slug `active` stands for the active profile. Its stream sends a fresh `snapshot` whenever another profile is made active, and an empty one (no slots, events, timer or progress) while none is. Other endpoints treat `active` as an unknown profile. Each profile in `GET /api/profiles` has `active: true|false`.
@@ -249,6 +311,7 @@ Every request and response body is JSON. Errors come back as `{ "error": "messag
 | GET | `/` | Admin UI |
 | GET | `/overlay/:slug` | Overlay page |
 | GET | `/healthz` | `{"ok":true}` |
+| GET | `/metrics` | Prometheus metrics (see [Monitoring](#monitoring)) |
 | GET | `/api/profiles` | All profiles with live slot status, timer, progress and past runs (`runs`, newest first, up to 50). Never includes passwords. |
 | POST 🔒 | `/api/profiles` | Create: `{slug, name, server, password?, slots, mode?, fontSize?, maxEntries?, enabled?, timerFinishWhen?, timerColors?}`. `slots` can be a list or a comma-separated string. `timerFinishWhen` is `all`, `any` or `everyone`. `timerColors` is `{idle, running, paused, finished}` as `#rrggbb`, and a partial object updates only the colours it names. Also `roomUrl?` (a WebHost room page; makes `server` optional) and `progressColor?`. |
 | GET 🔒 | `/api/profiles/:slug` | One profile, including its password (for the edit form) |

@@ -93,6 +93,11 @@ export class TwitchAuth {
     return this.store.get() !== null;
   }
 
+  /** When the stored tokens were issued (ms), or null when not linked. */
+  refreshedAt(): number | null {
+    return this.store.get()?.refreshedAt ?? null;
+  }
+
   /** Starts the device code flow, or returns the code already waiting for approval. Throws TwitchError. */
   async startLink(): Promise<TwitchStatus> {
     if (this.pending && this.pending.expiresAt > this.now()) return this.status();

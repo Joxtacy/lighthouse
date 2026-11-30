@@ -23,6 +23,8 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun test
+      - name: Alert rules (promtool, same version as the homelab's Prometheus)
+        run: docker run --rm -v "$PWD/deploy:/rules:ro" -w /rules --entrypoint promtool prom/prometheus:v3.15.0 test rules prometheus-alerts.test.yml
 
   image:
     needs: test

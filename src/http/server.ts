@@ -8,6 +8,7 @@ import type { SceneCategoryService } from "../scenes/service.ts";
 import type { TwitchAuth } from "../twitch/auth.ts";
 import { profileRoutes, sceneRoutes } from "./api.ts";
 import { activeSseResponse, sseResponse } from "./sse.ts";
+import { metricsResponse, type MetricsSource } from "./metrics.ts";
 import { ACTIVE_SLUG } from "../profiles/profile.ts";
 
 const PUBLIC_DIR = join(import.meta.dir, "../../public");
@@ -49,15 +50,17 @@ export interface HttpDeps {
   twitch: TwitchAuth | null;
   log: Logger;
   adminToken?: string;
+  metrics: MetricsSource;
 }
 
-export function startHttp({ port, hub, profiles, service, timers, scenes, twitch, log, adminToken }: HttpDeps) {
+export function startHttp({ port, hub, profiles, service, timers, scenes, twitch, log, adminToken, metrics }: HttpDeps) {
   const known = (slug: string) => slug === ACTIVE_SLUG || profiles.get(slug) !== undefined;
   const server = Bun.serve({
     port,
     routes: {
       "/": () => file("admin.html"),
       "/healthz": () => Response.json({ ok: true }),
+      "/metrics": () => metricsResponse(metrics),
       // `active` pages and streams follow the active profile, and exist even when none is active.
       "/overlay/:slug": (req) => (known(req.params.slug) ? file("overlay.html") : notFound()),
       "/overlay/:slug/timer": (req) => (known(req.params.slug) ? file("timer.html") : notFound()),

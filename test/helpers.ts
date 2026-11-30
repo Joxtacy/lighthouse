@@ -1,3 +1,4 @@
+import { expect } from "bun:test";
 import type { ConnectionTiming } from "../src/ap/slot-connection.ts";
 import type { FeedMessage } from "../src/feed/hub.ts";
 
@@ -45,4 +46,23 @@ export function openStream(url: string) {
       messages.filter((m) => m.type === type).map((m) => m.data as unknown as DataOf[T]),
     close: () => ac.abort(),
   };
+}
+
+/** Parses the text format into name → value, checking every sample has its HELP and TYPE lines. */
+export function parseMetrics(text: string): Record<string, number> {
+  const values: Record<string, number> = {};
+  const typed = new Set<string>();
+  for (const line of text.split("\n").filter(Boolean)) {
+    const t = /^# TYPE (\w+) gauge$/.exec(line);
+    if (t) typed.add(t[1]!);
+    if (line.startsWith("#")) {
+      expect(line).toMatch(/^# (HELP \w+ .+|TYPE \w+ gauge)$/);
+      continue;
+    }
+    const m = /^(\w+) (\d+)$/.exec(line);
+    expect(m).not.toBeNull();
+    expect(typed.has(m![1]!)).toBe(true);
+    values[m![1]!] = Number(m![2]);
+  }
+  return values;
 }

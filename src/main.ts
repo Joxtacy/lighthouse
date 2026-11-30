@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { BackupService, type BackupOptions } from "./backup.ts";
 import { loadConfig } from "./config.ts";
 import { openDatabase } from "./db.ts";
 import { formatEvent } from "./feed/format.ts";
@@ -35,6 +36,8 @@ export interface ServiceOptions extends Partial<ManagerOptions> {
   /** Twitch app (TWITCH_CLIENT_ID). Without it, categories can't be set. */
   twitch?: { clientId: string; endpoints?: TwitchEndpoints } & TwitchAuthOptions;
   sceneDebounceMs?: number; // tests only
+  /** Daily backups (BACKUP_DIR, BACKUP_KEEP). Without it, none are made. */
+  backup?: BackupOptions;
 }
 
 export interface Service {
@@ -44,6 +47,7 @@ export interface Service {
   timers: TimerService;
   progress: ProgressService;
   scenes: SceneCategoryService;
+  backups: BackupService | null;
   url: string;
   stop(): void;
 }
@@ -84,10 +88,34 @@ export function startService(opts: ServiceOptions): Service {
   const scenes = new SceneCategoryService(new SceneStore(opts.db), obs, twitch, activeGames, log.child("scenes"), {
     debounceMs: opts.sceneDebounceMs,
   });
-  const http = startHttp({ port: opts.port, hub, profiles: store, service: profiles, timers, scenes, twitch, log, adminToken: opts.adminToken });
+  const backups = opts.backup ? new BackupService(opts.db, opts.backup, log.child("backup")) : null;
+  const startedAt = Math.floor(Date.now() / 1000);
+  const http = startHttp({
+    port: opts.port,
+    hub,
+    profiles: store,
+    service: profiles,
+    timers,
+    scenes,
+    twitch,
+    log,
+    adminToken: opts.adminToken,
+    metrics: {
+      startedAt,
+      obs: obs ? () => obs.state.state : null,
+      twitch: twitch
+        ? () => {
+            const at = twitch.refreshedAt();
+            return at === null ? null : { refreshedAt: at };
+          }
+        : null,
+      backups: backups ? () => backups.stats() : null,
+    },
+  });
   log.info(opts.adminToken ? "admin token required for changes" : "no ADMIN_TOKEN set: anyone on the network can change profiles");
   profiles.startAll();
   scenes.start();
+  backups?.start();
   if (!obs) log.info("OBS_URL not set: Twitch category per OBS scene is off");
   if (!twitch) log.info("TWITCH_CLIENT_ID not set: Twitch category per OBS scene is off");
   return {
@@ -97,8 +125,10 @@ export function startService(opts: ServiceOptions): Service {
     timers,
     progress,
     scenes,
+    backups,
     url: `http://localhost:${http.port}`,
     stop() {
+      backups?.stop();
       scenes.stop();
       progress.stop();
       manager.stopAll();
@@ -123,8 +153,9 @@ if (import.meta.main) {
   setLogLevel(config.logLevel);
   const log = createLogger();
   try {
-    const db = openDatabase(config.dbPath);
+    const db = openDatabase(config.dbPath, { backupDir: config.backupDir ?? undefined, log: log.child("backup") });
     log.info("database ready", { path: config.dbPath });
+    if (!config.backupDir) log.info("BACKUP_KEEP is 0: backups are off");
     const service = startService({
       db,
       port: config.port,
@@ -134,6 +165,7 @@ if (import.meta.main) {
       historySize: config.historySize,
       obs: config.obsUrl ? { url: config.obsUrl, password: config.obsPassword } : undefined,
       twitch: config.twitchClientId ? { clientId: config.twitchClientId } : undefined,
+      backup: config.backupDir ? { dir: config.backupDir, keep: config.backupKeep } : undefined,
     });
     log.info(`admin: ${service.url}/`);
     stopOnSignals(service, log, db);

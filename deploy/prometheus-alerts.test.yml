@@ -1,0 +1,111 @@
+# promtool test rules prometheus-alerts.test.yml (run from this directory; on the homelab, deploy.sh
+# runs it as promon/prometheus/lighthouse-alerts.test.yml).
+rule_files:
+  - prometheus-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Down for 5 minutes fires; a shorter blip doesn't.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="lighthouse", instance="homelab:8080"}'
+        values: "1 0 0 0 0 0 0 0 1 0 0 1"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: LighthouseDown
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: LighthouseDown
+        exp_alerts:
+          - exp_labels: { severity: warning, job: lighthouse, instance: "homelab:8080" }
+            exp_annotations:
+              summary: Lighthouse is down
+              description: Prometheus can't scrape Lighthouse (homelab:8080) for 5 minutes. The overlays, the Stream Deck buttons and the Twitch category switching don't work.
+      - eval_time: 11m
+        alertname: LighthouseDown
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: LighthouseMissing
+        exp_alerts: []
+
+  # No target at all.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="other"}'
+        values: "1x20"
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: LighthouseMissing
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: LighthouseMissing
+        exp_alerts:
+          - exp_labels: { severity: warning, job: lighthouse }
+            exp_annotations:
+              summary: Lighthouse isn't being scraped
+              description: There's no lighthouse scrape target at all. Was the scrape config removed?
+
+  # Backups: one made at time 0 (epoch), then nothing. Stale after 2 days, firing an hour later.
+  - interval: 1m
+    input_series:
+      - series: 'lighthouse_backup_newest_timestamp_seconds{job="lighthouse", instance="lh"}'
+        values: "0x3100"
+    alert_rule_test:
+      - eval_time: 48h
+        alertname: LighthouseBackupStale
+        exp_alerts: []
+      - eval_time: 50h
+        alertname: LighthouseBackupStale
+        exp_alerts:
+          - exp_labels: { severity: warning, job: lighthouse, instance: lh }
+            exp_annotations:
+              summary: Lighthouse's backups are stale
+              description: The newest database backup is 2d 2h 0m 0s old (or there is none). Backups should happen daily; see "backup failed" in the Lighthouse logs.
+
+  # Daily backups keep it quiet: the newest is at most a day old.
+  - interval: 1m
+    input_series:
+      - series: 'lighthouse_backup_newest_timestamp_seconds{job="lighthouse", instance="lh"}'
+        values: "0x1439 86400x1439 172800x1439 259200x1439"
+    alert_rule_test:
+      - eval_time: 95h
+        alertname: LighthouseBackupStale
+        exp_alerts: []
+
+  # Unlinked for 15 minutes fires; relinking resolves it.
+  - interval: 1m
+    input_series:
+      - series: 'lighthouse_twitch_linked{job="lighthouse", instance="lh"}'
+        values: "1 0x15 1x5"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: LighthouseTwitchUnlinked
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: LighthouseTwitchUnlinked
+        exp_alerts:
+          - exp_labels: { severity: warning, job: lighthouse, instance: lh }
+            exp_annotations:
+              summary: Lighthouse's Twitch link is gone
+              description: Lighthouse isn't linked to Twitch, so it can't change the stream category. The link expired or was rejected; link again in the admin page.
+      - eval_time: 18m
+        alertname: LighthouseTwitchUnlinked
+        exp_alerts: []
+
+  # Refreshed at time 0, then never again: over 3 days, for 15 minutes, fires.
+  - interval: 1m
+    input_series:
+      - series: 'lighthouse_twitch_refreshed_timestamp_seconds{job="lighthouse", instance="lh"}'
+        values: "0x4400"
+    alert_rule_test:
+      - eval_time: 72h
+        alertname: LighthouseTwitchRefreshStale
+        exp_alerts: []
+      - eval_time: 72h16m
+        alertname: LighthouseTwitchRefreshStale
+        exp_alerts:
+          - exp_labels: { severity: warning, job: lighthouse, instance: lh }
+            exp_annotations:
+              summary: Lighthouse can't refresh its Twitch link
+              description: The Twitch tokens weren't refreshed for 3d 0h 16m 0s (it should happen daily). The link expires 30 days after the last refresh; check the Lighthouse logs.
