@@ -1,10 +1,24 @@
 # Lighthouse (formerly AP Feed) — handoff
 
-> Renamed from ap-feed to lighthouse on 2026-11-29, as the project grows from an Archipelago feed into general stream tools. Twitch category per OBS scene was added the same day.
+> Renamed from ap-feed to lighthouse on 2026-11-29, as the project grows from an Archipelago feed into general stream tools.
 
-A small self-hosted service that connects to Archipelago multiworld servers on my behalf and serves a live, OBS-ready item feed. It replaces a single-file prototype (`prototype.html`, in this repo) that does everything in the browser and is configured through a long URL.
+A small self-hosted service that connects to Archipelago multiworld servers on my behalf and serves a live, OBS-ready item feed. It replaced a single-file prototype (`prototype.html`, in this repo) that did everything in the browser and was configured through a long URL. It now also runs a run timer and a progress bar, follows an active profile, and sets the Twitch category from OBS scenes.
 
-Read this whole document and `prototype.html` before writing code. Then propose a short plan for milestone 1 and wait for my go-ahead.
+**How to use this document:** it's the spec and decision log, one section per feature, in the order they were built. For a new feature, add a plan section here (before "Working agreements") and wait for my go-ahead before writing code. The README is the user-facing documentation; this is the why and the details.
+
+## Status (2026-12-01)
+
+Running on the homelab (see Deployment). Built, in order:
+
+| Feature | Section |
+|---|---|
+| Item feed: profiles, Archipelago sessions, overlay, admin page, Stream Deck control, history, Docker | Scope to Milestones (v1) |
+| Run timer, with past runs | Run timer |
+| Progress overlay, and a room URL that finds the current port | Progress overlay and room URL |
+| Twitch category per OBS scene | Twitch category per OBS scene |
+| Active profile | Active profile |
+| Category from my slot's game | Category from my slot's game |
+| Daily backups, Prometheus metrics and alerts | Monitoring and backups |
 
 ## Why
 
@@ -41,9 +55,9 @@ The service should make the overlay URL short and stable (`/overlay/<profile>`),
 
 ## Stack
 
-Proposed: **TypeScript on Bun** — built-in SQLite (`bun:sqlite`), built-in WebSocket client and HTTP server, no build step, small image. Use a minimal router (e.g. Hono) only if routing by hand gets messy. Vanilla HTML/CSS/JS for the overlay and admin pages, no frontend framework, no bundler.
+**TypeScript on Bun**: built-in SQLite (`bun:sqlite`), WebSocket client and HTTP server (`Bun.serve` routes, so no router was needed), no build step, small image. Vanilla HTML/CSS/JS for the overlay and admin pages, no frontend framework, no bundler.
 
-If you see a strong reason to choose differently, say so in your milestone 1 plan instead of switching silently. Ask before adding any dependency beyond a router and a test runner.
+There are **no runtime dependencies** (only `@types/bun` and `typescript` for development), and that's deliberate: obs-websocket, Twitch and Prometheus metrics are all written by hand. Ask before adding one.
 
 ## Architecture
 
@@ -178,7 +192,7 @@ One page, plain and functional: a list of profiles with status dots per slot, a 
 - SQLite file at `/data/lighthouse.db`; document the volume.
 - `compose.example.yaml` I can drop into my homelab repo for Portainer.
 - Health check endpoint (`GET /healthz`).
-- **Homelab rollout (decided 2026-11-29):** public GitHub repo, built by Portainer from its Git URL; a fresh database on the homelab (profiles, Twitch link and scene categories are set up again there). Archipelago servers for solo games keep running on the streaming PC; the homelab reaches them and OBS over the LAN, through ufw rules on the PC that admit only the homelab. The image was rebuilt and checked on 2026-11-29 (fresh volume and migrations, health check, non-root, admin token, OBS over the LAN from inside the container, settings surviving a restart).
+- **Homelab rollout (decided 2026-11-29):** public GitHub repo (Joxtacy/lighthouse; so no LAN IPs, real player names or secrets in it). CI tests every push to `main` and publishes `ghcr.io/joxtacy/lighthouse` (`latest` and `sha-<commit>`); the homelab runs it as the Portainer stack `lighthouse` (`lighthouse/compose.yml` in the private Joxtacy/homelab-portainer-stacks), updated by redeploying with "re-pull image". The homelab started with a fresh database. Archipelago servers for solo games keep running on the streaming PC; the homelab reaches them and OBS over the LAN, through ufw rules on the PC that admit only the homelab. The image was rebuilt and checked on 2026-11-29 (fresh volume and migrations, health check, non-root, admin token, OBS over the LAN from inside the container, settings surviving a restart).
 
 ## Stream Deck
 
@@ -192,7 +206,7 @@ curl -fsS -X POST http://<homelab-host>:8080/api/profiles/<slug>/mode/toggle
 
 ## Testing
 
-- Unit tests for the normaliser (parts → resolved parts and colours), involvement detection, and dedupe, using recorded `PrintJSON` fixtures. Write the fixtures by hand from the protocol doc; I'll replace them with real captures later.
+- Unit tests for the normaliser (parts → resolved parts and colours), involvement detection, and dedupe, using recorded `PrintJSON` fixtures. The fixtures in `test/fixtures/printjson` come from real captures (`bun run capture`) and the server source, with player names replaced.
 - A fake Archipelago server (a few dozen lines on Bun's WebSocket server) that performs the handshake and emits scripted `PrintJSON` packets, used for an integration test of SessionManager: connect, receive, dedupe across two slots, reconnect after drop.
 - A `bun run dev:fake` script that starts the service against the fake server, so the overlay can be checked visually without a real multiworld.
 
@@ -200,7 +214,7 @@ Manual checklist before I deploy: overlay renders in OBS at 480 × 810 over my b
 
 ## Milestones
 
-Commit at the end of each milestone, with a message saying what now works.
+All six were done on 2026-11-29. Commit messages follow Conventional Commits.
 
 1. **Skeleton and protocol:** project setup, config, SessionManager connecting to the fake server and a real server, logging normalised events to the console. Tests for the normaliser and dedupe.
 2. **Live overlay:** SSE stream and overlay page ported from the prototype, driven by a hard-coded profile.
@@ -209,7 +223,10 @@ Commit at the end of each milestone, with a message saying what now works.
 5. **History:** event persistence and snapshot on connect.
 6. **Packaging:** Dockerfile, compose example, README (setup, OBS, Stream Deck).
 
-Stretch: data package caching by checksum; archipelago.gg room URL → current port; per-profile colour overrides for slot markers.
+Stretch:
+- **Data package caching by checksum:** done in memory, shared by all profiles (`src/ap/names.ts`). Not on disk: after a restart the packages are fetched again, which takes a few seconds and isn't worth a table.
+- **archipelago.gg room URL → current port:** done (see "Progress overlay and room URL").
+- **Per-profile colour overrides for slot markers:** not done; nobody has missed it.
 
 ## Run timer
 
@@ -799,16 +816,140 @@ All `warning`: Lighthouse only matters while I stream, so nothing here should wa
 - `/metrics`: the text format parses, values follow OBS state, the Twitch link and backups.
 - Alert rules: promtool tests for each alert firing and not firing.
 
+## Duplicate a profile
+
+Planned 2026-12-01.
+
+For a new game with friends that should keep its own history and past runs, a copy of the friends profile is quicker than filling in a new one.
+
+- Each profile card gets a **Duplicate** button. It opens the **New profile** form filled from that profile:
+  - name "<name> copy", and the slug follows the name as usual;
+  - server, room URL, password, slots, mode, text size and entries copied;
+  - **Enabled unchecked**, so the copy doesn't connect next to the active profile. Edit it, save, then **Make active**.
+- The timer and progress settings (finish rule, timer colours, progress colour) are copied too, sent with the create request although the form doesn't show them.
+- Not copied: history, timer state, past runs, the active flag.
+- **No API change:** the page reads the profile (with its password, behind the admin token like **Edit**) and creates the copy with `POST /api/profiles`.
+- Tests: the create endpoint already covers every copied field. Checked by hand in the admin page.
+
+## Chat overlay
+
+Planned 2026-12-01; go-ahead the same day.
+
+My Twitch chat as an OBS browser source, styled like the feed, so viewers on the VOD and in the stream see chat without me showing Twitch's popout.
+
+### How it fits
+
+- **Reading chat: EventSub over WebSocket**, which Twitch now prefers over IRC ("The preferred method of viewing and sending chats on Twitch is through EventSub and Twitch API", dev.twitch.tv/docs/chat). It uses the Twitch link Lighthouse already has, written by hand like the obs-websocket client (no dependency).
+- **Chat is per channel, not per profile:** one overlay, `/overlay/chat`, whichever profile is active. Its settings are global, in the `settings` table.
+- **Messages are kept in memory only** (the last 100), so a reloaded overlay shows recent chat, but nothing of other people's is written to disk. A restart starts empty.
+- **Relinking once:** reading chat needs the scope `user:read:chat`, which the current link doesn't have. Linking asks for it from now on; the admin page shows **Link again for chat** while the stored link lacks it. The category switching keeps working meanwhile.
+
+### EventSub essentials (checked against dev.twitch.tv/docs/eventsub, 2026-12-01)
+
+- Connect to `wss://eventsub.wss.twitch.tv/ws`. The first message is `session_welcome` with `payload.session.id`. Within **10 seconds**, create the subscriptions with `POST /helix/eventsub/subscriptions`, transport `{ method: "websocket", session_id }`, using the user token.
+- Subscriptions, all version `1`, condition `{ broadcaster_user_id: me, user_id: me }`, scope `user:read:chat`:
+  - `channel.chat.message`: a message;
+  - `channel.chat.message_delete`: a moderator deleted one;
+  - `channel.chat.clear`: chat cleared;
+  - `channel.chat.clear_user_messages`: a user timed out or banned.
+- **Keepalive:** if nothing (notification or `session_keepalive`) arrives within `keepalive_timeout_seconds`, the connection is dead: reconnect and subscribe again. Missed messages are not replayed.
+- **`session_reconnect`:** connect to its `reconnect_url` as given and close the old socket only after the new one's welcome. Subscriptions carry over.
+- **Close codes:** 4000 to 4007 (e.g. 4003: no subscription within 10 s). The client never sends anything but Pong.
+- **Limits:** 3 connections per user token, 300 subscriptions per connection. We use one connection and four subscriptions.
+- **The message payload:**
+  - the chatter: `chatter_user_id`, `chatter_user_name`, `chatter_user_login`, plus `color` (may be empty) and `badges[]` (`set_id`, `id`, `info`);
+  - `message_id`;
+  - `message.text`, and `message.fragments[]` with `type`: `text`, `emote` (`id`, `format`: `static` and/or `animated`), `mention`, `cheermote` or `gif`;
+  - `message_type`, e.g. `channel_points_highlighted`;
+  - `reply`, with the parent's user name;
+  - `/me`: the text is wrapped in `\u0001ACTION … \u0001`.
+- **Emote images:** `https://static-cdn.jtvnw.net/emoticons/v2/{id}/{static|animated}/dark/{1.0|2.0|3.0}`.
+- **Badge images:** `GET /helix/chat/badges/global` and `/helix/chat/badges?broadcaster_id=` (no scope needed), with `set_id` → `versions[]` → `image_url_1x/2x/4x`. Fetched at connect and refreshed daily.
+
+### Behaviour
+
+- **Each message is turned into a display shape on the server:**
+  - `{ id, at, name, color, badges: [{ url, title }], parts, action, replyTo, highlighted }`;
+  - `parts` are text, emote (an image URL) or mention;
+  - cheermotes and gifs show as their text.
+  - **Name colour:** a user without a colour gets a fixed one from their name, so it doesn't change between messages.
+- **Deletes:** a deleted message, a timed-out user's messages and a cleared chat disappear from the overlay too.
+- **Filters** (settings):
+  - **hide users**, e.g. bots, by login;
+  - **hide `!commands`**.
+- **Look, like the feed:**
+  - entries newest at the bottom, older ones fading out at the top, with a slide-in;
+  - Atkinson Hyperlegible, transparent page;
+  - the name in the user's colour, badges before it, and emotes inline at text height;
+  - `/me` in italics, and a small "↪ name" line above replies;
+  - highlighted messages get the feed's key-event emphasis.
+- **Settings in the admin page:** text size, messages shown, hide users, hide commands, and fade out after N seconds (0: messages stay until pushed out).
+- **States**, shown in the admin page:
+  - not configured (no `TWITCH_CLIENT_ID`);
+  - not linked;
+  - link lacks the chat scope;
+  - connecting;
+  - connected;
+  - offline (retrying with backoff, 5 s → 60 s).
+- **Metric:** `lighthouse_chat_connected`. Not alerted on: a disconnect at night doesn't matter.
+
+### API
+
+| Method | Path | |
+|---|---|---|
+| GET | `/overlay/chat` | The overlay page. |
+| GET | `/api/chat/stream` | SSE: `snapshot` (settings and recent messages), then `message`, `delete` (ids), `clear`, `config`. |
+| GET | `/api/chat` | State and settings, for the admin page. |
+| PUT 🔒 | `/api/chat/settings` | `{ fontSize?, maxMessages?, hideUsers?, hideCommands?, fadeAfterSeconds? }` |
+| POST 🔒 | `/api/chat/clear` | Clears the overlay only (not Twitch chat), e.g. from the Stream Deck before going live. |
+
+### Data model
+
+No migration: settings as JSON under the key `chat_overlay` in `settings`. The scopes are already stored with the link (`twitch_auth.scopes`).
+
+### Code layout
+
+- `src/twitch/eventsub.ts`: the WebSocket client (welcome, subscribe, keepalive, reconnect).
+- `src/chat/`:
+  - the message normaliser (event → display shape);
+  - badges;
+  - the service (recent messages, filters, settings, an emitter for the stream).
+- `public/chat.html`, `chat.js`, `chat.css`.
+
+### Tests
+
+- A fake EventSub server added to `test/fake-twitch.ts`, covering:
+  - welcome, then the subscription requests checked;
+  - notifications;
+  - keepalive timeout leading to reconnect and resubscribe;
+  - `session_reconnect` switching sockets without losing messages;
+  - a missing scope leading to "link lacks the chat scope".
+- The normaliser:
+  - text, emotes (animated preferred), mentions, cheermotes;
+  - `/me`, replies, empty colour.
+- Deletes, clears, filters, and the snapshot on connect.
+- Manual: in OBS, messages from a second account show within a second, with emotes and badges.
+
+### Decisions (2026-12-01, all as proposed)
+
+1. **Size and place:** a column like the feed, 480 wide, height to taste; the page fills whatever size it's given.
+2. **Fade out:** a setting, default 0 (messages stay until pushed out).
+3. **Hidden users:** the list starts empty; `!commands` hidden by default.
+4. **Third-party emotes** (7TV, BTTV, FFZ): wanted, but later. Twitch sends them as plain text, so the normaliser keeps text parts separate from emotes, and a later pass can swap known words for images without changing the message shape.
+
 ## Working agreements
 
-- The repo uses **jj** (colocated with git). Use `jj` for version control: `jj describe -m "…"` then `jj new` at milestone boundaries, `jj st` / `jj log` to inspect. Don't push and don't create bookmarks; I'll handle publishing.
+- The repo uses **jj** (colocated with git). Use `jj` for version control: `jj describe -m "…"` then `jj new` at milestone boundaries, `jj st` / `jj log` to inspect. Conventional Commits. Push (`jj bookmark set main -r @-`, `jj git push -b main`) only when I ask.
+- The repo is public: no LAN IPs, real player names or secrets in code, tests or docs. Use placeholders like `<pc-ip>` and `homelab`.
 - Keep the prototype's visual design unless I ask otherwise.
 - Prefer small, readable modules over abstraction. No ORM; plain SQL with prepared statements.
 - When protocol behaviour is uncertain, check the protocol doc, note what you found in a comment, and tell me, rather than guessing.
 - Stop and ask if a decision affects the API shape, the data model, or adds a dependency.
 
-## Open questions for me
+## Early decisions
 
-1. Bun is the proposed runtime. If Node or Spring Boot suits me better for maintenance in the homelab, I'll say so before milestone 1.
-2. Should one profile be able to combine slots from different multiworlds (different servers)? Assumed **no** for v1.
-3. How many history entries should a fresh overlay show: the same as `max_entries` (assumed) or fewer?
+These were the open questions before milestone 1, all settled as assumed:
+
+1. **Runtime:** Bun.
+2. **One profile, one multiworld:** a profile's slots are all on one server. Following several multiworlds means several profiles (only the active one connects, see "Active profile").
+3. **History on a fresh overlay:** the snapshot carries the stored history (`HISTORY_SIZE`), and the overlay shows the newest `max_entries` of it that fit the current mode, so switching modes still shows a full list.
