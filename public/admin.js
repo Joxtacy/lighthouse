@@ -305,6 +305,8 @@
           onclick: () => activate(p) }, "Make active"),
         h("button", { type: "button", "data-action": "enabled", onclick: () => toggleEnabled(p) }, p.enabled ? "Disable" : "Enable"),
         h("button", { type: "button", "data-action": "edit", onclick: () => openEdit(p.slug) }, "Edit"),
+        h("button", { type: "button", "data-action": "duplicate", title: "A new profile with these settings, but no history or runs",
+          onclick: () => openDuplicate(p.slug) }, "Duplicate"),
         h("button", { type: "button", "data-action": "preview", onclick: () => openPreview(p) }, "Preview"),
         h("a", { href: p.overlayPath, target: "_blank", rel: "noopener" }, "Open overlay"),
         h("button", { type: "button", class: "danger", onclick: () => remove(p) }, "Delete"),
@@ -459,6 +461,7 @@
 
   let editing = null; // slug being edited, or null when creating
   let slugTouched = false;
+  let carried = {}; // settings the form doesn't show, copied by Duplicate
 
   const slugify = (s) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
 
@@ -483,11 +486,26 @@
   function openCreate() {
     editing = null;
     slugTouched = false;
+    carried = {};
     $("edit-title").textContent = "New profile";
     form.elements.slug.readOnly = false;
     fill({});
     showError("");
     editDialog.showModal();
+  }
+
+  /** The New profile form, filled from an existing profile. Starts disabled so it doesn't connect next to the active one. */
+  async function openDuplicate(slug) {
+    try {
+      const p = await api("GET", `/api/profiles/${encodeURIComponent(slug)}`); // includes the password
+      openCreate();
+      $("edit-title").textContent = `Duplicate ${p.name}`;
+      const name = `${p.name} copy`;
+      fill({ ...p, name, slug: slugify(name), enabled: false });
+      carried = { timerFinishWhen: p.timerFinishWhen, timerColors: p.timerColors, progressColor: p.progressColor };
+    } catch (err) {
+      alert(err.message);
+    }
   }
 
   async function openEdit(slug) {
@@ -527,7 +545,7 @@
     };
     try {
       if (editing) await api("PUT", `/api/profiles/${encodeURIComponent(editing)}`, body);
-      else await api("POST", "/api/profiles", { ...body, slug: f.slug.value });
+      else await api("POST", "/api/profiles", { ...carried, ...body, slug: f.slug.value });
       editDialog.close();
       refresh();
     } catch (err) {

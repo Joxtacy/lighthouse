@@ -149,6 +149,23 @@ describe("profile API", () => {
     expect((await call("POST", "/api/profiles/nope/enable")).status).toBe(404);
   });
 
+  test("duplicate (as the admin page does it): settings copied, disabled, no runs", async () => {
+    await call("PUT", "/api/profiles/thursday", { timerFinishWhen: "any", timerColors: { running: "#123456" }, progressColor: "#abcdef" });
+    const p = (await call("GET", "/api/profiles/thursday")).body;
+    const carried = { timerFinishWhen: p.timerFinishWhen, timerColors: p.timerColors, progressColor: p.progressColor };
+    const form = { name: `${p.name} copy`, server: p.server, roomUrl: p.roomUrl, slots: p.slots.join(", "), password: p.password,
+      mode: p.mode, fontSize: p.fontSize, maxEntries: p.maxEntries, enabled: false };
+    const res = await call("POST", "/api/profiles", { ...carried, ...form, slug: "thu-copy" });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({
+      slug: "thu-copy", name: "Thu copy", enabled: false, active: false, hasPassword: true, slots: p.slots, mode: p.mode, fontSize: p.fontSize,
+      timerFinishWhen: "any", timerColors: { ...p.timerColors, running: "#123456" }, progressColor: "#abcdef", runs: [],
+    });
+    expect(res.body.timer.state).toBe("idle");
+    expect(service.manager.statuses("thu-copy").every((s) => s.state === "stopped")).toBe(true);
+    expect((await call("DELETE", "/api/profiles/thu-copy")).status).toBe(204);
+  });
+
   test("delete stops the session, ends overlay streams, and 404s afterwards", async () => {
     const s = openStream("thursday");
     await waitFor(() => s.messages.length >= 1, "snapshot");

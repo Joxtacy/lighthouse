@@ -102,7 +102,7 @@ Keep one profile per kind of game, e.g. **solo** (your PC's Archipelago server, 
 - **Switching:** press **Make active** on a profile in the admin page, or a Stream Deck button (below). The overlays switch within a second, without refreshing the sources.
 - **Only the active profile connects:** making a profile active enables it and disables the others, so idle profiles don't keep retrying a sleeping room or a server that isn't running.
 - **Each profile keeps its own** settings, feed history, timer and past runs. A running timer keeps counting while its profile is inactive, so pause it before switching away mid-run.
-- **A new game with friends:** edit the friends profile's room URL and slots. Its feed history clears and a finished timer resets when it reaches the new multiworld, and its past runs keep each game's room link. A profile per game works too.
+- **A new game with friends:** edit the friends profile's room URL and slots. Its feed history clears and a finished timer resets when it reaches the new multiworld, and its past runs keep each game's room link. A profile per game works too: **Duplicate** copies a profile's settings (not its history or runs) into a new, disabled one.
 - The first profile you create becomes active. If you delete the active profile, none is active and the `active` overlays show nothing until you make another one active.
 - Each profile's own URLs (`/overlay/<slug>` and so on) keep working, if you want a source fixed to one profile. `active` can't be used as a slug.
 

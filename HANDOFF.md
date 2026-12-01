@@ -19,6 +19,7 @@ Running on the homelab (see Deployment). Built, in order:
 | Active profile | Active profile |
 | Category from my slot's game | Category from my slot's game |
 | Daily backups, Prometheus metrics and alerts | Monitoring and backups |
+| Duplicate a profile | Duplicate a profile |
 
 ## Why
 
@@ -818,7 +819,7 @@ All `warning`: Lighthouse only matters while I stream, so nothing here should wa
 
 ## Duplicate a profile
 
-Planned 2026-12-01.
+Planned and built 2026-12-01.
 
 For a new game with friends that should keep its own history and past runs, a copy of the friends profile is quicker than filling in a new one.
 
@@ -829,7 +830,7 @@ For a new game with friends that should keep its own history and past runs, a co
 - The timer and progress settings (finish rule, timer colours, progress colour) are copied too, sent with the create request although the form doesn't show them.
 - Not copied: history, timer state, past runs, the active flag.
 - **No API change:** the page reads the profile (with its password, behind the admin token like **Edit**) and creates the copy with `POST /api/profiles`.
-- Tests: the create endpoint already covers every copied field. Checked by hand in the admin page.
+- Tests: an API test does what the page does (GET, then POST with the copied fields) and checks the copy is disabled, with the settings and no runs.
 
 ## Chat overlay
 
