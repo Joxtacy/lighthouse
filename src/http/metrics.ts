@@ -9,6 +9,8 @@ export interface MetricsSource {
   /** The Twitch link: null when not linked, else when its tokens were last refreshed (ms). */
   twitch: (() => { refreshedAt: number } | null) | null;
   backups: (() => BackupStats) | null;
+  /** Twitch chat (EventSub) connected. */
+  chat: (() => boolean) | null;
 }
 
 interface Metric {
@@ -37,6 +39,9 @@ export function renderMetrics(src: MetricsSource): string {
         value: seconds(link.refreshedAt),
       });
     }
+  }
+  if (src.chat) {
+    metrics.push({ name: "lighthouse_chat_connected", help: "1 when connected to Twitch chat (EventSub).", value: src.chat() ? 1 : 0 });
   }
   if (src.backups) {
     const b = src.backups();

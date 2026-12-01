@@ -67,7 +67,7 @@ describe("Twitch category per OBS scene", () => {
       timing: FAST_TIMING,
       logEvents: false,
       obs: { url: obs.url, password: "obs-pw", timing: OBS_TIMING },
-      twitch: { clientId: twitch.clientId, endpoints: twitch.endpoints, pollMs: 10 },
+      twitch: { clientId: twitch.clientId, endpoints: twitch.endpoints, pollMs: 10, chat: { eventSubUrl: twitch.eventSubUrl } },
       sceneDebounceMs: DEBOUNCE,
     });
     service.profiles.create({ slug: "solo", name: "Solo", server: ap.address, slots: ["Mika", "Sora"] });

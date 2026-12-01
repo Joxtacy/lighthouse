@@ -44,7 +44,7 @@ describe("device code flow", () => {
     await link();
     expect(auth!.status()).toEqual({ state: "linked", login: "joxtacy" });
     expect(fake!.requests.filter((r) => r === "POST /oauth2/token")).toHaveLength(3);
-    expect(store.get()).toMatchObject({ userId: "4242", login: "joxtacy", accessToken: "access-1", refreshToken: "refresh-1", scopes: ["channel:manage:broadcast"] });
+    expect(store.get()).toMatchObject({ userId: "4242", login: "joxtacy", accessToken: "access-1", refreshToken: "refresh-1", scopes: ["channel:manage:broadcast", "user:read:chat"] });
   });
 
   test("unlink revokes and forgets the tokens", async () => {

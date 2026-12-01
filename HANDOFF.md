@@ -20,6 +20,7 @@ Running on the homelab (see Deployment). Built, in order:
 | Category from my slot's game | Category from my slot's game |
 | Daily backups, Prometheus metrics and alerts | Monitoring and backups |
 | Duplicate a profile | Duplicate a profile |
+| Chat overlay | Chat overlay |
 
 ## Why
 
@@ -834,7 +835,7 @@ For a new game with friends that should keep its own history and past runs, a co
 
 ## Chat overlay
 
-Planned 2026-12-01; go-ahead the same day.
+Planned and built 2026-12-01.
 
 My Twitch chat as an OBS browser source, styled like the feed, so viewers on the VOD and in the stream see chat without me showing Twitch's popout.
 
@@ -873,7 +874,8 @@ My Twitch chat as an OBS browser source, styled like the feed, so viewers on the
   - `{ id, at, name, color, badges: [{ url, title }], parts, action, replyTo, highlighted }`;
   - `parts` are text, emote (an image URL) or mention;
   - cheermotes and gifs show as their text.
-  - **Name colour:** a user without a colour gets a fixed one from their name, so it doesn't change between messages.
+  - **Name colour:** a user without a colour gets a fixed one from their name (Twitch's default palette), so it doesn't change between messages. Colours too dark for the navy panels (e.g. `#0000FF`) are lightened until they reach a relative luminance of 0.25.
+  - **Replies:** the leading `@parent` mention is dropped, since the "↪ name" line already says it.
 - **Deletes:** a deleted message, a timed-out user's messages and a cleared chat disappear from the overlay too.
 - **Filters** (settings):
   - **hide users**, e.g. bots, by login;
@@ -881,10 +883,10 @@ My Twitch chat as an OBS browser source, styled like the feed, so viewers on the
 - **Look, like the feed:**
   - entries newest at the bottom, older ones fading out at the top, with a slide-in;
   - Atkinson Hyperlegible, transparent page;
-  - the name in the user's colour, badges before it, and emotes inline at text height;
+  - the name in the user's colour (and a 3 px left border in it, like the feed's slot marker), badges before it, and emotes inline at 1.6× the text height with negative margins, so lines don't spread apart;
   - `/me` in italics, and a small "↪ name" line above replies;
   - highlighted messages get the feed's key-event emphasis.
-- **Settings in the admin page:** text size, messages shown, hide users, hide commands, and fade out after N seconds (0: messages stay until pushed out).
+- **Settings in the admin page:** text size, messages shown (1 to 100), hide users, hide commands, and fade out after N seconds (0: messages stay until pushed out). Hiding a user also removes their messages already shown.
 - **States**, shown in the admin page:
   - not configured (no `TWITCH_CLIENT_ID`);
   - not linked;
@@ -899,8 +901,8 @@ My Twitch chat as an OBS browser source, styled like the feed, so viewers on the
 | Method | Path | |
 |---|---|---|
 | GET | `/overlay/chat` | The overlay page. |
-| GET | `/api/chat/stream` | SSE: `snapshot` (settings and recent messages), then `message`, `delete` (ids), `clear`, `config`. |
-| GET | `/api/chat` | State and settings, for the admin page. |
+| GET | `/api/chat/stream` | SSE: `snapshot` (settings and recent messages; sent again after every settings change, instead of a `config` message), then `message`, `delete` (ids), `clear`. |
+| GET | `/api/chat` | `{ state, settings, overlayPath }`, for the admin page. |
 | PUT 🔒 | `/api/chat/settings` | `{ fontSize?, maxMessages?, hideUsers?, hideCommands?, fadeAfterSeconds? }` |
 | POST 🔒 | `/api/chat/clear` | Clears the overlay only (not Twitch chat), e.g. from the Stream Deck before going live. |
 
@@ -908,18 +910,20 @@ My Twitch chat as an OBS browser source, styled like the feed, so viewers on the
 
 No migration: settings as JSON under the key `chat_overlay` in `settings`. The scopes are already stored with the link (`twitch_auth.scopes`).
 
+`chat` is now a reserved profile slug, like `active`: Bun's static route `/overlay/chat` wins over `/overlay/:slug`.
+
 ### Code layout
 
-- `src/twitch/eventsub.ts`: the WebSocket client (welcome, subscribe, keepalive, reconnect).
-- `src/chat/`:
-  - the message normaliser (event → display shape);
-  - badges;
-  - the service (recent messages, filters, settings, an emitter for the stream).
-- `public/chat.html`, `chat.js`, `chat.css`.
+- `src/twitch/eventsub.ts`: the WebSocket client (welcome, subscribe, keepalive, reconnect, dedupe by message id).
+- `src/twitch/auth.ts`: emits `link` when a link is made or lost, and reports `missingScopes`.
+- `src/chat/message.ts`: the message normaliser (event → display shape) and the colour handling.
+- `src/chat/service.ts`: settings, badges (global, then the channel's, refetched daily), recent messages, filters, and the subscribers of the stream. Starts and stops the EventSub client as the link changes.
+- `public/chat.html`, `chat.js`, `chat.css`; the admin page's **Chat overlay** section and **Link again for chat**.
+- `bun run dev:fake`: its fake Twitch chats every 3.5 s once linked.
 
 ### Tests
 
-- A fake EventSub server added to `test/fake-twitch.ts`, covering:
+- A fake EventSub server added to `test/fake-twitch.ts` (with per-token scopes and badge endpoints), covering, in `test/chat.test.ts`:
   - welcome, then the subscription requests checked;
   - notifications;
   - keepalive timeout leading to reconnect and resubscribe;
@@ -929,14 +933,16 @@ No migration: settings as JSON under the key `chat_overlay` in `settings`. The s
   - text, emotes (animated preferred), mentions, cheermotes;
   - `/me`, replies, empty colour.
 - Deletes, clears, filters, and the snapshot on connect.
-- Manual: in OBS, messages from a second account show within a second, with emotes and badges.
+- Revocation starts over; unlinking closes the socket.
+- Checked by eye in headless Firefox against the fake: the overlay, the admin section, and the "link again" state.
+- Still to check live: in OBS, messages from a second account show within a second, with emotes and badges.
 
 ### Decisions (2026-12-01, all as proposed)
 
 1. **Size and place:** a column like the feed, 480 wide, height to taste; the page fills whatever size it's given.
 2. **Fade out:** a setting, default 0 (messages stay until pushed out).
 3. **Hidden users:** the list starts empty; `!commands` hidden by default.
-4. **Third-party emotes** (7TV, BTTV, FFZ): wanted, but later. Twitch sends them as plain text, so the normaliser keeps text parts separate from emotes, and a later pass can swap known words for images without changing the message shape.
+4. **Third-party emotes** (7TV, BTTV, FFZ): wanted, but later (next on the list). Twitch sends them as plain text, so the normaliser keeps text parts separate from emotes, and a later pass can swap known words for images without changing the message shape.
 
 ## Working agreements
 

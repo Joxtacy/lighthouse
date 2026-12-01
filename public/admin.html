@@ -26,6 +26,42 @@
     <h2 id="scenes-title">Twitch category per OBS scene</h2>
     <div id="scenes-body"><p class="muted">Loading…</p></div>
   </section>
+  <section id="chat" class="card chat" aria-labelledby="chat-title">
+    <h2 id="chat-title">Chat overlay</h2>
+    <div id="chat-status" class="status-line"><span class="label">Chat</span> <span class="muted">Loading…</span></div>
+    <p class="hint">Your Twitch chat as an OBS browser source, in the feed's style. It reads chat with the Twitch link above, whichever profile is active.</p>
+    <div class="url">
+      <input id="chat-url" readonly aria-label="Chat overlay URL">
+      <button type="button" id="chat-copy" data-action="copy-chat">Copy chat overlay URL</button>
+      <button type="button" id="chat-preview" data-action="preview-chat">Preview</button>
+    </div>
+    <form id="chat-form" novalidate>
+      <div class="row">
+        <div>
+          <label for="c-font">Text size (px)</label>
+          <input id="c-font" name="fontSize" type="number" min="10" max="40">
+        </div>
+        <div>
+          <label for="c-max">Messages shown</label>
+          <input id="c-max" name="maxMessages" type="number" min="1" max="100">
+        </div>
+        <div>
+          <label for="c-fade">Fade out after (s)</label>
+          <input id="c-fade" name="fadeAfterSeconds" type="number" min="0" max="3600">
+        </div>
+      </div>
+      <div class="hint">Fade out 0: messages stay until newer ones push them out.</div>
+      <label for="c-hide">Hide users</label>
+      <input id="c-hide" name="hideUsers" placeholder="nightbot, streamelements" autocomplete="off">
+      <div class="hint">Twitch logins, separated by commas, e.g. bots. Their messages don't show.</div>
+      <label class="check"><input id="c-commands" name="hideCommands" type="checkbox"> Hide <code>!commands</code></label>
+      <p id="chat-error" class="error" role="alert" hidden></p>
+      <div class="actions">
+        <button type="submit" class="primary">Save</button>
+        <button type="button" id="chat-clear" data-action="chat-clear" title="Empties the overlay; Twitch chat is unchanged">Clear overlay</button>
+      </div>
+    </form>
+  </section>
 </main>
 
 <dialog id="edit-dialog" aria-labelledby="edit-title">

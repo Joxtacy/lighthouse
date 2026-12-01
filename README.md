@@ -1,6 +1,6 @@
 # Lighthouse
 
-Self-hosted stream tools, built around [Archipelago](https://archipelago.gg). It connects to multiworld servers on your behalf and serves live overlays for OBS: an item feed, a run timer and a progress bar. It can also change your Twitch category when you switch scenes in OBS. Formerly called AP Feed.
+Self-hosted stream tools, built around [Archipelago](https://archipelago.gg). It connects to multiworld servers on your behalf and serves live overlays for OBS: an item feed, a run timer and a progress bar. It can also change your Twitch category when you switch scenes in OBS, and show your Twitch chat as an overlay. Formerly called AP Feed.
 
 - **Profiles:** a server, its password, your slots, and display options. They're stored in SQLite and managed in a web UI.
 - **Overlay:** each profile gets a stable URL, `/overlay/<slug>`, to use as an OBS browser source. The page is transparent apart from its entry panels.
@@ -9,6 +9,7 @@ Self-hosted stream tools, built around [Archipelago](https://archipelago.gg). It
 - **Run timer:** a separate overlay, `/overlay/<slug>/timer`, that stops by itself when your slots reach their goal. Finished runs are kept in a list in the admin page.
 - **Progress:** a separate overlay, `/overlay/<slug>/progress`, with checks done out of the total and games finished. With an archipelago.gg room URL it covers the whole multiworld, and the service also finds the room's current port by itself.
 - **Twitch category per OBS scene:** map each OBS scene to a Twitch category, e.g. one scene per game. Switching scenes changes the category; suggestions come from your slots' games.
+- **Chat overlay:** your Twitch chat at `/overlay/chat`, in the feed's style, with emotes and badges. Deleted messages and timed-out users disappear from it too.
 - **History:** recent entries survive OBS and service restarts. A profile's history is cleared automatically when it connects to a different multiworld.
 
 It connects as a text-only client (`TextOnly` tag). It never checks locations, receives items, or sends chat.
@@ -40,7 +41,7 @@ All configuration is through environment variables.
 | `LOG_EVENTS` | `1` | Print each feed event to stdout. Set to `0` to turn it off. |
 | `OBS_URL` | unset | obs-websocket address, e.g. `ws://192.168.1.20:4455` (`host:port` works too). Unset turns off following OBS scenes. |
 | `OBS_PASSWORD` | empty | obs-websocket password. |
-| `TWITCH_CLIENT_ID` | unset | Client ID of your Twitch app (client type Public). Unset turns off changing the Twitch category. |
+| `TWITCH_CLIENT_ID` | unset | Client ID of your Twitch app (client type Public). Unset turns off changing the Twitch category and the chat overlay. |
 | `BACKUP_DIR` | `backups` next to `DB_PATH` (`/data/backups` in Docker) | Where daily and pre-upgrade backups go. |
 | `BACKUP_KEEP` | `14` | Backups kept, newest first. `0` turns backups off. |
 
@@ -63,7 +64,7 @@ docker run -d --name lighthouse -p 8080:8080 -v lighthouse-data:/data -e ADMIN_T
 
 **Backups:** see [Backups and monitoring](#backups-and-monitoring). They land in `/data/backups`, in the same volume.
 
-**Networking:** the container only needs outbound access to the Archipelago servers (and, for the Twitch category, to `id.twitch.tv`, `api.twitch.tv` and OBS on your PC), and inbound access from OBS, the Stream Deck machine and your browser on the LAN. If a profile points at an Archipelago server running on the Docker host itself, a host firewall may block traffic from the Docker bridge. In that case, allow it or use `network_mode: host`.
+**Networking:** the container only needs outbound access to the Archipelago servers (and, for the Twitch category and chat, to `id.twitch.tv`, `api.twitch.tv`, `eventsub.wss.twitch.tv` and OBS on your PC), and inbound access from OBS, the Stream Deck machine and your browser on the LAN. If a profile points at an Archipelago server running on the Docker host itself, a host firewall may block traffic from the Docker bridge. In that case, allow it or use `network_mode: host`.
 
 **Homelab and streaming PC on different machines:** the service connects *to* your PC for two things, so the PC's firewall has to let the homelab in:
 - **OBS** (`OBS_URL=ws://<pc-ip>:4455`)
@@ -184,6 +185,21 @@ When you switch scenes in OBS, Lighthouse sets your Twitch stream category to ma
 - **When OBS isn't running,** Lighthouse retries quietly in the background.
 - **Staying linked:** Twitch logins for Public apps expire 30 days after they're issued, so the service renews it every day. You only need to link again if the service was off for more than 30 days, or if you disconnect the app on Twitch. The admin page then says so.
 
+## Chat overlay
+
+Your Twitch chat as an OBS browser source, styled like the feed: newest at the bottom, older messages fading out at the top. It uses the Twitch link above (the same `TWITCH_CLIENT_ID`), and shows your channel's chat whichever profile is active.
+
+- **OBS:** add a browser source with the **Chat overlay** URL from the admin page, `http://<host>:8080/overlay/chat`. 480 wide like the feed works well; the page fills whatever size it's given.
+- **Linking again once:** reading chat needs a permission (`user:read:chat`) that links made before the chat overlay don't have. The admin page then shows **Link again for chat** next to the Twitch status. Approve it like the first link; category switching keeps working meanwhile.
+- **What it shows:**
+  - names in the user's colour, made lighter when too dark to read on the panels; users who never picked one get a fixed colour;
+  - badges, and Twitch emotes as images (animated ones animate);
+  - `/me` in italics, a small "↪ name" line above replies, and messages highlighted with channel points stand out like the feed's key events.
+- **Moderation carries over:** a deleted message, a timed-out or banned user's messages, and a cleared chat disappear from the overlay too.
+- **Settings** in the admin page: text size, messages shown, fade out after N seconds (0: they stay until pushed out), users to hide (e.g. bots, by Twitch login), and hiding `!commands` (on by default). **Clear overlay** empties it without touching Twitch chat.
+- **Nothing is stored:** the service keeps the last 100 messages in memory, so a reloaded source shows recent chat, but a restart starts empty and chat is never written to disk.
+- Not yet: 7TV, BTTV and FFZ emotes show as their names.
+
 ## Stream Deck (StreamController)
 
 Use a **Command** action that calls the mode endpoint.
@@ -238,6 +254,13 @@ curl -fsS -X POST http://homelab:8080/api/scenes/auto/toggle
 curl -fsS -X POST http://homelab:8080/api/scenes/apply
 ```
 
+For the chat overlay:
+
+```bash
+# empty the chat overlay (Twitch chat is unchanged), e.g. before going live
+curl -fsS -X POST http://homelab:8080/api/chat/clear
+```
+
 You can also enable or disable a profile's connections the same way: `POST /api/profiles/<slug>/enable` and `/disable`.
 
 ## Backups and monitoring
@@ -282,6 +305,7 @@ Then start it again. Restoring a `pre-v<N>` backup needs the image from before t
 | `lighthouse_twitch_refreshed_timestamp_seconds` | When the Twitch tokens were last refreshed (while linked). The link expires 30 days after this; Lighthouse refreshes daily. |
 | `lighthouse_backup_newest_timestamp_seconds` | When the newest backup was made, 0 if there are none (with backups on). |
 | `lighthouse_backup_count` | Backups in `BACKUP_DIR`. |
+| `lighthouse_chat_connected` | 1 when connected to Twitch chat (only with `TWITCH_CLIENT_ID` set). Not alerted on. |
 
 Scrape it with a job like:
 
@@ -335,6 +359,11 @@ Every request and response body is JSON. Errors come back as `{ "error": "messag
 | GET | `/api/twitch/categories?query=` | Searches Twitch's categories (10 results). 409 if Twitch isn't linked. |
 | POST 🔒 | `/api/twitch/link` | Starts linking Twitch; returns the code to enter at twitch.tv/activate. |
 | DELETE 🔒 | `/api/twitch/link` | Unlinks Twitch (revokes the token), or cancels linking. |
+| GET | `/overlay/chat` | Chat overlay page (so `chat` can't be a profile slug) |
+| GET | `/api/chat` | Chat overlay: `state` (`not-configured`, `unlinked`, `missing-scope`, `connecting`, `online`, `offline` with `error`), `settings` and `overlayPath`. |
+| PUT 🔒 | `/api/chat/settings` | Any of `{fontSize, maxMessages, fadeAfterSeconds, hideUsers, hideCommands}`. `hideUsers` is a list of Twitch logins or a comma-separated string. Returns what `GET /api/chat` does. |
+| POST 🔒 | `/api/chat/clear` | Empties the chat overlay (not Twitch chat). |
+| GET | `/api/chat/stream` | Server-Sent Events for the chat overlay: `snapshot` (`{settings, messages}`, first and after every settings change), `message`, `delete` (`{ids}`) and `clear`. |
 
 **Stream events:**
 - `snapshot`: sent first, and again if the history is reset. It contains the display config, the slot legend (name, colour, state, slot id, refusal codes) and the recent events.

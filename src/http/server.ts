@@ -6,8 +6,9 @@ import type { ProfileService } from "../profiles/service.ts";
 import type { TimerService } from "../timer/service.ts";
 import type { SceneCategoryService } from "../scenes/service.ts";
 import type { TwitchAuth } from "../twitch/auth.ts";
-import { profileRoutes, sceneRoutes } from "./api.ts";
-import { activeSseResponse, sseResponse } from "./sse.ts";
+import type { ChatService } from "../chat/service.ts";
+import { chatRoutes, profileRoutes, sceneRoutes } from "./api.ts";
+import { activeSseResponse, chatSseResponse, sseResponse } from "./sse.ts";
 import { metricsResponse, type MetricsSource } from "./metrics.ts";
 import { ACTIVE_SLUG } from "../profiles/profile.ts";
 
@@ -23,6 +24,8 @@ const STATIC: Record<string, string> = {
   "/static/timer.js": "timer.js",
   "/static/progress.css": "progress.css",
   "/static/progress.js": "progress.js",
+  "/static/chat.css": "chat.css",
+  "/static/chat.js": "chat.js",
   "/static/fonts.css": "fonts.css",
   "/static/fonts/OFL.txt": "fonts/OFL.txt",
   ...Object.fromEntries(
@@ -48,12 +51,13 @@ export interface HttpDeps {
   timers: TimerService;
   scenes: SceneCategoryService;
   twitch: TwitchAuth | null;
+  chat: ChatService;
   log: Logger;
   adminToken?: string;
   metrics: MetricsSource;
 }
 
-export function startHttp({ port, hub, profiles, service, timers, scenes, twitch, log, adminToken, metrics }: HttpDeps) {
+export function startHttp({ port, hub, profiles, service, timers, scenes, twitch, chat, log, adminToken, metrics }: HttpDeps) {
   const known = (slug: string) => slug === ACTIVE_SLUG || profiles.get(slug) !== undefined;
   const server = Bun.serve({
     port,
@@ -61,6 +65,9 @@ export function startHttp({ port, hub, profiles, service, timers, scenes, twitch
       "/": () => file("admin.html"),
       "/healthz": () => Response.json({ ok: true }),
       "/metrics": () => metricsResponse(metrics),
+      // Static routes win over /overlay/:slug, which is why "chat" can't be a profile slug.
+      "/overlay/chat": () => file("chat.html"),
+      "/api/chat/stream": (req, srv) => chatSseResponse(req, srv, chat),
       // `active` pages and streams follow the active profile, and exist even when none is active.
       "/overlay/:slug": (req) => (known(req.params.slug) ? file("overlay.html") : notFound()),
       "/overlay/:slug/timer": (req) => (known(req.params.slug) ? file("timer.html") : notFound()),
@@ -74,6 +81,7 @@ export function startHttp({ port, hub, profiles, service, timers, scenes, twitch
       ...Object.fromEntries(Object.entries(STATIC).map(([path, name]) => [path, () => file(name)])),
       ...profileRoutes(service, timers, log, { adminToken }),
       ...sceneRoutes(scenes, twitch, log, { adminToken }),
+      ...chatRoutes(chat, log, { adminToken }),
     },
     fetch: notFound,
     error(err) {

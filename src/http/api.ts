@@ -9,6 +9,7 @@ import { WebHostError } from "../webhost/client.ts";
 import { ConflictError, type SceneCategoryService } from "../scenes/service.ts";
 import { TwitchError } from "../twitch/api.ts";
 import { NotLinkedError, type TwitchAuth } from "../twitch/auth.ts";
+import type { ChatService } from "../chat/service.ts";
 
 type Handler = (req: Bun.BunRequest<string>) => Response | Promise<Response>;
 
@@ -117,6 +118,22 @@ export function profileRoutes(profiles: ProfileService, timers: TimerService, lo
           throw new ValidationError(`timer action must be one of ${TIMER_ACTIONS.join(", ")}`);
         }
         return json(timers.action(profiles.resolve(param(req, "slug")), action as TimerAction));
+      }, authed),
+    },
+  };
+}
+
+/** The chat overlay's state and settings. */
+export function chatRoutes(chat: ChatService, log: Logger, opts: ApiOptions = {}) {
+  const h = handlerFactory(log, opts);
+  return {
+    "/api/chat": { GET: h(() => json(chat.view())) },
+    "/api/chat/settings": { PUT: h(async (req) => json(chat.updateSettings(await body(req))), authed) },
+    // For the Stream Deck: curl -fsS -X POST http://host:8080/api/chat/clear
+    "/api/chat/clear": {
+      POST: h(() => {
+        chat.clear();
+        return json({ ok: true });
       }, authed),
     },
   };

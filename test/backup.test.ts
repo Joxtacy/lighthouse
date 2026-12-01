@@ -180,13 +180,13 @@ describe("backup config", () => {
 
 describe("metrics", () => {
   test("only what's configured is reported", () => {
-    expect(parseMetrics(renderMetrics({ startedAt: 1_700_000_000, obs: null, twitch: null, backups: null }))).toEqual({
+    expect(parseMetrics(renderMetrics({ startedAt: 1_700_000_000, obs: null, twitch: null, backups: null, chat: null }))).toEqual({
       process_start_time_seconds: 1_700_000_000,
     });
   });
 
   test("OBS, the Twitch link and backups", () => {
-    const base = { startedAt: 1, obs: () => "online" as const, backups: () => ({ newestAt: T0 + 999, count: 3 }) };
+    const base = { startedAt: 1, obs: () => "online" as const, backups: () => ({ newestAt: T0 + 999, count: 3 }), chat: () => true };
     expect(parseMetrics(renderMetrics({ ...base, twitch: () => ({ refreshedAt: T0 }) }))).toEqual({
       process_start_time_seconds: 1,
       lighthouse_obs_connected: 1,
@@ -194,11 +194,12 @@ describe("metrics", () => {
       lighthouse_twitch_refreshed_timestamp_seconds: T0 / 1000,
       lighthouse_backup_newest_timestamp_seconds: T0 / 1000,
       lighthouse_backup_count: 3,
+      lighthouse_chat_connected: 1,
     });
     const down = parseMetrics(
-      renderMetrics({ ...base, obs: () => "offline", twitch: () => null, backups: () => ({ newestAt: null, count: 0 }) }),
+      renderMetrics({ ...base, obs: () => "offline", twitch: () => null, backups: () => ({ newestAt: null, count: 0 }), chat: () => false }),
     );
-    expect(down).toMatchObject({ lighthouse_obs_connected: 0, lighthouse_twitch_linked: 0, lighthouse_backup_newest_timestamp_seconds: 0 });
+    expect(down).toMatchObject({ lighthouse_obs_connected: 0, lighthouse_twitch_linked: 0, lighthouse_backup_newest_timestamp_seconds: 0, lighthouse_chat_connected: 0 });
     expect(down).not.toHaveProperty("lighthouse_twitch_refreshed_timestamp_seconds");
   });
 

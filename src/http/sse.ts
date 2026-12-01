@@ -1,16 +1,29 @@
 import type { Server } from "bun";
-import type { FeedHub, FeedMessage, Subscriber } from "../feed/hub.ts";
+import type { ChatService } from "../chat/service.ts";
+import type { FeedHub } from "../feed/hub.ts";
 import type { ProfileService } from "../profiles/service.ts";
 
 const HEARTBEAT_MS = 15_000;
 const encoder = new TextEncoder();
 
-export function encodeSse(msg: FeedMessage): Uint8Array {
+/** Any stream's message: the feed's, or the chat overlay's. */
+interface SseMessage {
+  type: string;
+  data: unknown;
+}
+
+interface StreamSubscriber {
+  events: boolean;
+  send(msg: SseMessage): void;
+  close(): void;
+}
+
+export function encodeSse(msg: SseMessage): Uint8Array {
   return encoder.encode(`event: ${msg.type}\ndata: ${JSON.stringify(msg.data)}\n\n`);
 }
 
 /** Attaches a subscriber to its source. Returns an unsubscribe function, or null if there's nothing to follow. */
-type Attach = (sub: Subscriber) => (() => void) | null;
+type Attach = (sub: StreamSubscriber) => (() => void) | null;
 
 /** An SSE response: snapshot first, then live messages, with a comment heartbeat. */
 function streamResponse(req: Request, server: Server<unknown>, attach: Attach): Response {
@@ -60,6 +73,11 @@ function streamResponse(req: Request, server: Server<unknown>, attach: Attach): 
       "X-Accel-Buffering": "no",
     },
   });
+}
+
+/** SSE stream for the chat overlay. */
+export function chatSseResponse(req: Request, server: Server<unknown>, chat: ChatService): Response {
+  return streamResponse(req, server, (sub) => chat.subscribe(sub));
 }
 
 /** SSE stream for one profile's overlay. */

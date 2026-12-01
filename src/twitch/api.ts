@@ -1,10 +1,13 @@
 // Twitch HTTP calls: OAuth device code flow and the few Helix endpoints we use.
 // Reference (read 2026-11-29): dev.twitch.tv/docs/authentication/getting-tokens-oauth (device code grant flow),
 // /refresh-tokens, /validate-tokens, and the API reference for Get Users, Search Categories and
-// Modify Channel Information.
+// Modify Channel Information; for chat (read 2026-12-01): Create EventSub Subscription, Get Global Chat Badges
+// and Get Channel Chat Badges.
 
 const TIMEOUT_MS = 10_000;
-export const SCOPES = "channel:manage:broadcast";
+/** Reading chat over EventSub. Links made before the chat overlay lack it and need linking again. */
+export const CHAT_SCOPE = "user:read:chat";
+export const SCOPES = `channel:manage:broadcast ${CHAT_SCOPE}`;
 
 export interface TwitchEndpoints {
   /** https://id.twitch.tv (OAuth) */
@@ -80,6 +83,12 @@ const form = (fields: Record<string, string>): RequestInit => ({
 /** Box art URLs from Get Games are templates; search results come sized. Normalise to a small size. */
 export function boxArt(url: string): string {
   return url.replace("{width}x{height}", "52x72");
+}
+
+/** One badge set from Get Global/Channel Chat Badges. */
+export interface BadgeSet {
+  set_id: string;
+  versions: { id: string; title: string; image_url_1x: string; image_url_2x: string; image_url_4x: string }[];
 }
 
 export class TwitchApi {
@@ -161,5 +170,21 @@ export class TwitchApi {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ game_id: gameId }),
     }, "changing the Twitch category");
+  }
+
+  /** Create EventSub Subscription on a WebSocket session (202 Accepted). */
+  async subscribe(token: string, type: string, condition: Record<string, string>, sessionId: string): Promise<void> {
+    await this.helix("/eventsub/subscriptions", token, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type, version: "1", condition, transport: { method: "websocket", session_id: sessionId } }),
+    }, `subscribing to ${type}`);
+  }
+
+  /** Global chat badges, or a channel's own (subscriber, bits) with `broadcasterId`. No scope needed. */
+  async chatBadges(token: string, broadcasterId?: string): Promise<BadgeSet[]> {
+    const path = broadcasterId ? `/chat/badges?broadcaster_id=${encodeURIComponent(broadcasterId)}` : "/chat/badges/global";
+    const res = (await this.helix(path, token, {}, "reading chat badges")) as { data: BadgeSet[] };
+    return res.data;
   }
 }

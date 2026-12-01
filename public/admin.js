@@ -588,6 +588,10 @@
       parts.push(h("span", { class: "status-dot", "aria-hidden": "true" }), "not configured (set TWITCH_CLIENT_ID)");
     } else if (t.state === "linked") {
       parts.push(h("span", { class: "status-dot ok", "aria-hidden": "true" }), "linked as ", h("strong", {}, t.login),
+        (t.missingScopes || []).includes("user:read:chat")
+          ? h("button", { type: "button", class: "small primary", "data-action": "twitch-relink", title: "Reading chat needs one more permission",
+            onclick: linkTwitch }, "Link again for chat")
+          : null,
         h("button", { type: "button", class: "small", "data-action": "twitch-unlink", onclick: unlinkTwitch }, "Unlink"));
     } else if (t.state === "linking") {
       parts.push(h("span", { class: "status-dot", "aria-hidden": "true" }), "waiting for approval…",
@@ -702,7 +706,7 @@
     const key = JSON.stringify(v);
     if (key !== scenesKey) {
       const focused = scenesBody.contains(document.activeElement) ? document.activeElement.dataset.action : null;
-      scenesBody.replaceChildren(...renderScenes(v));
+      scenesBody.replaceChildren(...renderScenes(v).filter((el) => el != null));
       scenesKey = key;
       if (focused) scenesBody.querySelector(`[data-action="${CSS.escape(focused)}"]`)?.focus();
     }
@@ -721,7 +725,7 @@
   }
 
   async function unlinkTwitch() {
-    if (scenes?.twitch.state === "linked" && !confirm("Unlink Twitch? Categories stop changing until you link again.")) return;
+    if (scenes?.twitch.state === "linked" && !confirm("Unlink Twitch? Categories stop changing, and the chat overlay stops, until you link again.")) return;
     try {
       await api("DELETE", "/api/twitch/link");
     } catch (err) {
@@ -862,11 +866,95 @@
     picker = null;
   });
 
+  // ---------- chat overlay ----------
+
+  const chatForm = $("chat-form");
+  const CHAT_LABEL = {
+    "not-configured": "not configured (set TWITCH_CLIENT_ID)",
+    unlinked: "Twitch isn't linked; link it above",
+    "missing-scope": "the Twitch link is from before the chat overlay; press Link again for chat above",
+    connecting: "connecting…",
+    online: "connected",
+    offline: "disconnected, retrying",
+    stopped: "stopped",
+  };
+  let chatFilled = false; // the form is filled once, so polling never overwrites what's being typed
+  let chatKey = "";
+
+  $("chat-url").value = location.origin + "/overlay/chat";
+  $("chat-copy").addEventListener("click", () => copy($("chat-url"), $("chat-copy")));
+  $("chat-preview").addEventListener("click", () => openPreview({ name: "Chat", overlayPath: "/overlay/chat" }));
+
+  function fillChat(s) {
+    const f = chatForm.elements;
+    f.fontSize.value = s.fontSize;
+    f.maxMessages.value = s.maxMessages;
+    f.fadeAfterSeconds.value = s.fadeAfterSeconds;
+    f.hideUsers.value = s.hideUsers.join(", ");
+    f.hideCommands.checked = s.hideCommands;
+    chatFilled = true;
+  }
+
+  function showChatError(msg) {
+    $("chat-error").textContent = msg || "";
+    $("chat-error").hidden = !msg;
+  }
+
+  async function refreshChat() {
+    let v;
+    try {
+      v = await api("GET", "/api/chat");
+    } catch {
+      return;
+    }
+    if (!chatFilled) fillChat(v.settings);
+    const key = JSON.stringify(v.state);
+    if (key === chatKey) return;
+    chatKey = key;
+    const s = v.state.state;
+    $("chat-status").replaceChildren(
+      h("span", { class: "label" }, "Chat"),
+      h("span", { class: "status-dot" + (s === "online" ? " ok" : s === "missing-scope" ? " bad" : ""), "aria-hidden": "true" }),
+      CHAT_LABEL[s] || s,
+      ...(v.state.error ? [h("span", { class: "muted" }, `(${v.state.error})`)] : []));
+  }
+
+  chatForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = chatForm.elements;
+    try {
+      const v = await api("PUT", "/api/chat/settings", {
+        fontSize: Number(f.fontSize.value),
+        maxMessages: Number(f.maxMessages.value),
+        fadeAfterSeconds: Number(f.fadeAfterSeconds.value),
+        hideUsers: f.hideUsers.value,
+        hideCommands: f.hideCommands.checked,
+      });
+      fillChat(v.settings);
+      showChatError("");
+      const btn = chatForm.querySelector("button[type=submit]");
+      btn.textContent = "Saved";
+      setTimeout(() => (btn.textContent = "Save"), 1500);
+    } catch (err) {
+      showChatError(err.message);
+    }
+  });
+
+  $("chat-clear").addEventListener("click", async () => {
+    try {
+      await api("POST", "/api/chat/clear");
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
   refresh();
   refreshScenes();
+  refreshChat();
   setInterval(() => {
     if (document.hidden) return;
     refresh();
     if (!linkPoll) refreshScenes();
+    refreshChat();
   }, POLL_MS);
 })();

@@ -109,6 +109,14 @@ dialog::backdrop { background: rgba(5, 10, 18, .7); }
 }
 .preview-frame iframe { display: block; border: 0; background: transparent; }
 
+/* Chat overlay */
+.chat { margin-top: 1.5rem; }
+.chat h2 { margin: 0 0 .6rem; }
+.chat .status-line { margin-bottom: .2rem; }
+#chat-form label { display: block; margin: .8rem 0 .25rem; }
+#chat-form label.check { display: flex; align-items: center; gap: .5rem; margin-top: 1rem; }
+#chat-form label.check input { width: auto; }
+
 /* Twitch category per OBS scene */
 .scenes { margin-top: 1.5rem; }
 .scenes h2 { margin: 0 0 .6rem; }

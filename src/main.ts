@@ -21,6 +21,7 @@ import { SceneStore } from "./scenes/store.ts";
 import { TwitchApi, TWITCH_ENDPOINTS, type TwitchEndpoints } from "./twitch/api.ts";
 import { TwitchAuth, type TwitchAuthOptions } from "./twitch/auth.ts";
 import { TwitchLinkStore } from "./twitch/store.ts";
+import { ChatService, type ChatOptions } from "./chat/service.ts";
 
 export interface ServiceOptions extends Partial<ManagerOptions> {
   db: Database;
@@ -34,7 +35,7 @@ export interface ServiceOptions extends Partial<ManagerOptions> {
   /** obs-websocket connection (OBS_URL, OBS_PASSWORD). Without it, scenes can't be followed. */
   obs?: { url: string; password: string; timing?: ObsTiming };
   /** Twitch app (TWITCH_CLIENT_ID). Without it, categories can't be set. */
-  twitch?: { clientId: string; endpoints?: TwitchEndpoints } & TwitchAuthOptions;
+  twitch?: { clientId: string; endpoints?: TwitchEndpoints; chat?: ChatOptions } & TwitchAuthOptions;
   sceneDebounceMs?: number; // tests only
   /** Daily backups (BACKUP_DIR, BACKUP_KEEP). Without it, none are made. */
   backup?: BackupOptions;
@@ -47,6 +48,7 @@ export interface Service {
   timers: TimerService;
   progress: ProgressService;
   scenes: SceneCategoryService;
+  chat: ChatService;
   backups: BackupService | null;
   url: string;
   stop(): void;
@@ -88,6 +90,7 @@ export function startService(opts: ServiceOptions): Service {
   const scenes = new SceneCategoryService(new SceneStore(opts.db), obs, twitch, activeGames, log.child("scenes"), {
     debounceMs: opts.sceneDebounceMs,
   });
+  const chat = new ChatService(twitch, settings, log.child("chat"), opts.twitch?.chat);
   const backups = opts.backup ? new BackupService(opts.db, opts.backup, log.child("backup")) : null;
   const startedAt = Math.floor(Date.now() / 1000);
   const http = startHttp({
@@ -98,6 +101,7 @@ export function startService(opts: ServiceOptions): Service {
     timers,
     scenes,
     twitch,
+    chat,
     log,
     adminToken: opts.adminToken,
     metrics: {
@@ -110,14 +114,16 @@ export function startService(opts: ServiceOptions): Service {
           }
         : null,
       backups: backups ? () => backups.stats() : null,
+      chat: twitch ? () => chat.state().state === "online" : null,
     },
   });
   log.info(opts.adminToken ? "admin token required for changes" : "no ADMIN_TOKEN set: anyone on the network can change profiles");
   profiles.startAll();
   scenes.start();
+  chat.start();
   backups?.start();
   if (!obs) log.info("OBS_URL not set: Twitch category per OBS scene is off");
-  if (!twitch) log.info("TWITCH_CLIENT_ID not set: Twitch category per OBS scene is off");
+  if (!twitch) log.info("TWITCH_CLIENT_ID not set: Twitch category per OBS scene and the chat overlay are off");
   return {
     manager,
     hub,
@@ -125,10 +131,12 @@ export function startService(opts: ServiceOptions): Service {
     timers,
     progress,
     scenes,
+    chat,
     backups,
     url: `http://localhost:${http.port}`,
     stop() {
       backups?.stop();
+      chat.stop();
       scenes.stop();
       progress.stop();
       manager.stopAll();

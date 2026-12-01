@@ -1,3 +1,4 @@
+import { Emitter } from "../emitter.ts";
 import type { Logger } from "../log.ts";
 import { SCOPES, TwitchError, type TwitchApi, type Tokens } from "./api.ts";
 import type { TwitchLink, TwitchLinkStore } from "./store.ts";
@@ -13,7 +14,7 @@ export class NotLinkedError extends Error {
 export type TwitchStatus =
   | { state: "unlinked"; error?: string }
   | { state: "linking"; userCode: string; verificationUri: string; expiresAt: number; error?: string }
-  | { state: "linked"; login: string; error?: string };
+  | { state: "linked"; login: string; missingScopes?: string[]; error?: string };
 
 export interface TwitchAuthOptions {
   now?: () => number;
@@ -43,7 +44,7 @@ interface Pending {
  * The Twitch link: device code flow, token refresh and validation. One channel (mine), stored in SQLite.
  * Linking runs entirely on the service (it polls Twitch), so it works the same in Docker on another machine.
  */
-export class TwitchAuth {
+export class TwitchAuth extends Emitter<{ link: { linked: boolean } }> {
   private pending: Pending | null = null;
   private error: string | undefined;
   private refreshing: Promise<TwitchLink> | null = null;
@@ -60,6 +61,7 @@ export class TwitchAuth {
     private readonly log: Logger,
     opts: TwitchAuthOptions = {},
   ) {
+    super();
     this.now = opts.now ?? Date.now;
     this.maintenanceMs = opts.maintenanceMs ?? 60 * 60_000;
     this.refreshEveryMs = opts.refreshEveryMs ?? 24 * 60 * 60_000;
@@ -86,7 +88,14 @@ export class TwitchAuth {
       return { state: "linking", userCode, verificationUri, expiresAt, ...err };
     }
     const link = this.store.get();
-    return link ? { state: "linked", login: link.login, ...err } : { state: "unlinked", ...err };
+    if (!link) return { state: "unlinked", ...err };
+    const missing = SCOPES.split(" ").filter((s) => !link.scopes.includes(s));
+    return { state: "linked", login: link.login, ...(missing.length ? { missingScopes: missing } : {}), ...err };
+  }
+
+  /** Whether the stored link was granted `scope` (links made before a feature needed it lack it). */
+  hasScope(scope: string): boolean {
+    return this.store.get()?.scopes.includes(scope) ?? false;
   }
 
   get linked(): boolean {
@@ -124,6 +133,7 @@ export class TwitchAuth {
     const link = this.store.get();
     if (!link) return;
     this.store.clear();
+    this.emit("link", { linked: false });
     try {
       await this.api.revoke(link.accessToken);
     } catch (err) {
@@ -186,6 +196,7 @@ export class TwitchAuth {
       } catch (err) {
         if (err instanceof TwitchError && (err.status === 400 || err.status === 401)) {
           this.store.clear();
+          this.emit("link", { linked: false });
           this.error = "the Twitch link expired; link again";
           this.log.warn("Twitch refresh token rejected; link again in the admin page");
           throw new NotLinkedError(this.error);
@@ -199,7 +210,8 @@ export class TwitchAuth {
     return this.refreshing;
   }
 
-  private withTokens(link: Omit<TwitchLink, "accessToken" | "refreshToken" | "expiresAt" | "refreshedAt" | "scopes">, t: Tokens): TwitchLink {
+  /** Without `scope` in Twitch's answer, a refresh keeps the link's scopes and a new link assumes what it asked for. */
+  private withTokens(link: Omit<TwitchLink, "accessToken" | "refreshToken" | "expiresAt" | "refreshedAt" | "scopes"> & { scopes?: string[] }, t: Tokens): TwitchLink {
     const now = this.now();
     return {
       ...link,
@@ -207,7 +219,7 @@ export class TwitchAuth {
       refreshToken: t.refresh_token,
       expiresAt: now + t.expires_in * 1000,
       refreshedAt: now,
-      scopes: t.scope ?? SCOPES.split(" "),
+      scopes: t.scope ?? link.scopes ?? SCOPES.split(" "),
     };
   }
 
@@ -232,6 +244,7 @@ export class TwitchAuth {
       this.store.save(this.withTokens({ userId: user.id, login: user.login, linkedAt: this.now() }, t));
       this.error = undefined;
       this.log.info("Twitch linked", { login: user.login });
+      this.emit("link", { linked: true });
     } catch (err) {
       if (this.pending !== p) return;
       if (err instanceof TwitchError) {

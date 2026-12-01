@@ -1,0 +1,41 @@
+/* The chat overlay, in the feed's style. Transparent page; only the message panels are drawn. */
+:root {
+  --ocean: rgba(14, 27, 44, 0.74);
+  --text: #c9d6d8;
+  --muted: #8fa3ad;
+  --fs: 18px;
+}
+html, body {
+  margin: 0; height: 100%; background: transparent; overflow: hidden;
+  font-family: "Atkinson Hyperlegible", system-ui, sans-serif;
+  font-size: var(--fs); color: var(--text); line-height: 1.35;
+}
+#chat {
+  height: 100%; box-sizing: border-box;
+  display: flex; flex-direction: column; justify-content: flex-end;
+  overflow: hidden; padding: 0 8px 8px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16%);
+          mask-image: linear-gradient(to bottom, transparent 0, #000 16%);
+}
+.entry {
+  flex: none;
+  background: var(--ocean); border-left: 3px solid var(--name, transparent);
+  border-radius: 3px; padding: 6px 10px; margin-top: 6px;
+  overflow-wrap: anywhere;
+  animation: arrive .35s ease-out;
+  transition: opacity 1s ease-in;
+}
+.entry.still { animation: none; }
+.entry.gone { opacity: 0; }
+/* Highlighted with channel points: the feed's key-event emphasis */
+.entry.key { border-left-width: 5px; background: rgba(30, 48, 62, 0.86); }
+@keyframes arrive { from { opacity: 0; transform: translateX(14px); } }
+@media (prefers-reduced-motion: reduce) { .entry { animation: none; transition: none; } }
+
+.reply { font-size: 0.78em; color: var(--muted); margin-bottom: 1px; }
+.badge { height: 1em; width: auto; vertical-align: -0.14em; margin-right: 4px; }
+.name { color: var(--name); font-weight: 700; }
+.mention { font-weight: 700; }
+.action .text { color: var(--name); font-style: italic; }
+/* Emotes a little taller than the text, without spreading the lines apart */
+.emote { height: 1.6em; width: auto; vertical-align: middle; margin: -0.3em 0; }

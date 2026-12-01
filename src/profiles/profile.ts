@@ -23,6 +23,8 @@ export interface Profile {
 
 /** Reserved slug: overlay URLs and control endpoints with it follow the active profile. */
 export const ACTIVE_SLUG = "active";
+/** Reserved slug: /overlay/chat is the chat overlay. */
+export const CHAT_SLUG = "chat";
 
 export const PROGRESS_COLOR_DEFAULT = "#7fc1c6";
 
@@ -83,6 +85,7 @@ export function parseProfile(input: unknown): Profile {
     throw new ValidationError("slug may contain only a-z, 0-9 and '-', and must start and end with a letter or digit");
   }
   if (slug === ACTIVE_SLUG) throw new ValidationError(`"${ACTIVE_SLUG}" is reserved: it stands for the active profile`);
+  if (slug === CHAT_SLUG) throw new ValidationError(`"${CHAT_SLUG}" is reserved: /overlay/chat is the chat overlay`);
 
   const rawSlots = typeof o.slots === "string" ? o.slots.split(",") : o.slots;
   if (!Array.isArray(rawSlots) || rawSlots.some((s) => typeof s !== "string")) {
